@@ -413,30 +413,17 @@
 
   <div class="card">
     <div class="card-label">Estado del recorrido</div>
-    <div class="info-grid">
+    <div class="info-grid" style="grid-template-columns: 1fr 1fr;">
       <div class="info-item">
-        <div class="label">Puntos GPS</div>
-        <div class="valor grande" id="val-puntos">0</div>
+        <div class="label">Estado del Servicio</div>
+        <div class="valor grande" id="val-estado-gps" style="color: var(--verde);">En Espera</div>
       </div>
       <div class="info-item">
         <div class="label">Tiempo activo</div>
         <div class="valor grande" id="val-tiempo">00:00</div>
       </div>
-      <div class="info-item">
-        <div class="label">Inicio</div>
-        <div class="valor" id="val-inicio">--:--</div>
-      </div>
-      <div class="info-item">
-        <div class="label">Último envío</div>
-        <div class="valor" id="val-ultimo">--:--</div>
-      </div>
     </div>
-    <div class="barra-progreso"><div class="barra-fill" id="barra"></div></div>
-    <div class="progreso-texto">
-      <span id="prog-texto">Sin iniciar</span>
-      <span id="prog-pct">0%</span>
-    </div>
-    <div class="coords-box" id="coords-box">Esperando señal GPS...</div>
+    <div class="coords-box" id="coords-box" style="margin-top: 15px;">Esperando señal GPS...</div>
   </div>
 
   <div class="card">
@@ -523,7 +510,6 @@
   let timerInterval = null;
   let unsubscribeSnapshot = null;
   let pausado = false;
-  let puntos = 0;
   let inicioTimestamp = null;
   let sessionId = Math.random().toString(36).substring(2, 10);
   let recorridoHuerfanoData = null;
@@ -605,24 +591,18 @@
 
   async function arrancarRecorridoDesdeData(data) {
     inicioTimestamp = data.inicioTimestamp || Date.now();
-    puntos = (data.puntos || []).length;
     pausado = false;
     
     document.getElementById('sel-camion').value = data.camion;
     document.getElementById('sel-zona').value = data.zona;
     if(data.chofer && data.chofer !== 'Sin especificar') document.getElementById('inp-chofer').value = data.chofer;
 
-    document.getElementById('val-inicio').textContent = data.horaInicio || horaActual();
-    document.getElementById('val-puntos').textContent = puntos;
+    document.getElementById('val-estado-gps').textContent = 'Rastreo Activo';
+    document.getElementById('val-estado-gps').style.color = 'var(--acento)';
     
     if (data.ultimaUbicacion) {
-        document.getElementById('val-ultimo').textContent = data.ultimaUbicacion.hora;
         document.getElementById('coords-box').textContent = data.ultimaUbicacion.lat + ', ' + data.ultimaUbicacion.lng + '  (±' + data.ultimaUbicacion.precision + 'm)';
     }
-
-    const pct = Math.min(puntos * 2, 100);
-    document.getElementById('barra').style.width = pct + '%';
-    document.getElementById('prog-pct').textContent = pct + '%';
 
     document.getElementById('badge-estado').className = 'badge-estado activo';
     document.getElementById('badge-estado').querySelector('.dot').classList.add('pulsa');
@@ -633,7 +613,6 @@
     document.getElementById('btn-pausar').disabled = false;
     document.getElementById('btn-detener').disabled = false;
     document.getElementById('alerta-gps').classList.remove('visible');
-    document.getElementById('prog-texto').textContent = data.camion + ' — ' + data.zona;
     
     localStorage.setItem('recorridoActivoId', recorridoId);
     localStorage.setItem('sessionId', sessionId);
@@ -733,12 +712,16 @@
       badge.className = 'badge-estado pausado';
       badge.querySelector('.dot').classList.remove('pulsa');
       badgeTxt.textContent = 'Pausado';
+      document.getElementById('val-estado-gps').textContent = 'Pausado';
+      document.getElementById('val-estado-gps').style.color = '#eab308';
       agregarLog('Recorrido pausado');
     } else {
       btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pausar`;
       badge.className = 'badge-estado activo';
       badge.querySelector('.dot').classList.add('pulsa');
       badgeTxt.textContent = 'Activo';
+      document.getElementById('val-estado-gps').textContent = 'Rastreo Activo';
+      document.getElementById('val-estado-gps').style.color = 'var(--acento)';
       agregarLog('Recorrido reanudado', 'ok');
     }
   };
@@ -766,19 +749,17 @@
         cerrarModal(); // Para limpiar los labels
     }
     
-    puntos = 0; pausado = false; recorridoId = null; inicioTimestamp = null;
+    pausado = false; recorridoId = null; inicioTimestamp = null;
   }
 
   window.detenerRecorrido = async function() {
     const seg = inicioTimestamp ? Math.floor((Date.now() - inicioTimestamp) / 1000) : 0;
-    const km = (puntos * 15 * 10 / 1000).toFixed(1);
     
     try {
       await updateDoc(doc(db, 'recorridos', recorridoId), {
         estado: 'finalizado',
         horaFin: horaActual(),
-        duracionSegundos: seg,
-        totalPuntos: puntos
+        duracionSegundos: seg
       });
       agregarLog('Recorrido finalizado y guardado', 'ok');
     } catch(e) {
@@ -787,12 +768,9 @@
 
     await resetUI(false);
     
-    document.getElementById('res-puntos').textContent = puntos; // variables will be cleared in resetUI but local vars kept? Wait, I need to pass them before resetUI sets them to 0.
-    // Ah, wait. I should update the UI with `puntos` before calling resetUI which clears it. 
-    // Let's adjust this inline to not break the modal.
-    document.getElementById('res-puntos').textContent = puntos;
+    document.getElementById('res-puntos').textContent = 'Calculando...';
     document.getElementById('res-tiempo').textContent = formatTiempo(seg);
-    document.getElementById('res-km').textContent = km;
+    document.getElementById('res-km').textContent = '--';
     document.getElementById('res-estado').textContent = 'OK';
     document.getElementById('modal-sub').textContent = document.getElementById('sel-camion').value + ' — ' + document.getElementById('sel-zona').value;
     document.getElementById('modal-resumen').classList.add('visible');
@@ -800,14 +778,10 @@
 
   window.cerrarModal = function() {
     document.getElementById('modal-resumen').classList.remove('visible');
-    document.getElementById('val-puntos').textContent = '0';
+    document.getElementById('val-estado-gps').textContent = 'En Espera';
+    document.getElementById('val-estado-gps').style.color = 'var(--verde)';
     document.getElementById('val-tiempo').textContent = '00:00';
-    document.getElementById('val-inicio').textContent = '--:--';
-    document.getElementById('val-ultimo').textContent = '--:--';
     document.getElementById('coords-box').textContent = 'Esperando señal GPS...';
-    document.getElementById('barra').style.width = '0%';
-    document.getElementById('prog-pct').textContent = '0%';
-    document.getElementById('prog-texto').textContent = 'Sin iniciar';
   };
 </script>
 </body>
