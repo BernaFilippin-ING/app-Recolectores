@@ -63,7 +63,7 @@
   .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--verde); animation: pulsar 1.2s infinite; }
   @keyframes pulsar { 0%,100%{opacity:1} 50%{opacity:0.4} }
 
-  .header-fecha {
+  .header-fecha-btn {
     font-family: 'DM Mono', monospace;
     font-size: 13px;
     color: var(--texto-sec);
@@ -72,13 +72,221 @@
     outline: none;
     cursor: pointer;
     margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: color 0.2s;
   }
-  .header-fecha::-webkit-calendar-picker-indicator {
+  .header-fecha-btn:hover { color: var(--verde); }
+  .header-fecha-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* ── Calendar Overlay ── */
+  .cal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 3000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    animation: calFadeIn 0.2s ease;
+  }
+  .cal-overlay.visible { display: flex; }
+  @keyframes calFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .cal-card {
+    background: #fff;
+    border-radius: 18px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.04);
+    width: 370px;
+    max-width: 92vw;
+    overflow: hidden;
+    animation: calSlideIn 0.25s ease;
+  }
+  @keyframes calSlideIn { from { opacity: 0; transform: translateY(16px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+  .cal-header {
+    background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+    padding: 22px 24px 18px;
+    color: #fff;
+  }
+  .cal-header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .cal-header-title {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+  .cal-header-close {
+    background: rgba(255,255,255,0.12);
+    border: none;
+    color: #fff;
+    width: 28px; height: 28px;
+    border-radius: 8px;
     cursor: pointer;
-    opacity: 0.6;
-    transition: 0.2s;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s;
+    font-size: 16px;
   }
-  .header-fecha::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+  .cal-header-close:hover { background: rgba(255,255,255,0.25); }
+  .cal-header-fecha {
+    font-size: 22px;
+    font-weight: 700;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .cal-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px 8px;
+  }
+  .cal-nav-label {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--texto);
+  }
+  .cal-nav-btns { display: flex; gap: 4px; }
+  .cal-nav-btn {
+    background: var(--gris-claro);
+    border: none;
+    border-radius: 8px;
+    width: 32px; height: 32px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, color 0.15s;
+    color: var(--texto);
+  }
+  .cal-nav-btn:hover { background: var(--verde-claro); color: var(--verde); }
+  .cal-nav-btn svg { width: 16px; height: 16px; }
+
+  .cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    padding: 4px 20px 0;
+  }
+  .cal-weekday {
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--texto-sec);
+    text-transform: uppercase;
+    padding: 6px 0;
+  }
+
+  .cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    padding: 4px 20px 12px;
+    gap: 4px;
+  }
+  .cal-day {
+    position: relative;
+    text-align: center;
+    padding: 9px 0;
+    font-size: 14px;
+    font-weight: 500;
+    border-radius: 10px;
+    cursor: default;
+    color: var(--texto);
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+    user-select: none;
+  }
+  .cal-day.otro-mes { color: #d1d5db; }
+  .cal-day.hoy {
+    background: var(--gris-claro);
+    font-weight: 700;
+    box-shadow: inset 0 0 0 2px var(--verde);
+  }
+  .cal-day.seleccionado {
+    background: var(--verde);
+    color: #fff;
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgba(26, 122, 74, 0.35);
+  }
+  .cal-day.dia-con-historial {
+    cursor: pointer;
+  }
+  .cal-day.dia-con-historial::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--verde);
+    opacity: 0.8;
+  }
+  .cal-day.dia-con-historial:not(.seleccionado) {
+    background: rgba(26, 122, 74, 0.08);
+    font-weight: 600;
+    color: var(--verde);
+  }
+  .cal-day.dia-con-historial:hover:not(.seleccionado) {
+    background: rgba(26, 122, 74, 0.18);
+    transform: scale(1.08);
+  }
+  .cal-day.seleccionado.dia-con-historial::after {
+    background: #fff;
+  }
+
+  .cal-footer {
+    border-top: 1px solid var(--borde);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cal-legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--texto-sec);
+  }
+  .cal-legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--verde);
+  }
+  .cal-today-btn {
+    background: var(--gris-claro);
+    border: none;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: 'DM Sans', sans-serif;
+    color: var(--verde);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .cal-today-btn:hover { background: var(--verde-claro); }
+  .cal-loading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--texto-sec);
+    padding: 0 24px 10px;
+  }
+  .cal-spinner {
+    width: 14px; height: 14px;
+    border: 2px solid var(--borde);
+    border-top-color: var(--verde);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   .layout { display: flex; flex: 1; overflow: hidden; }
 
@@ -351,7 +559,10 @@
     </div>
     <div>
       <div class="header-title">Panel Supervisor</div>
-      <input type="date" id="input-fecha" class="header-fecha">
+      <button class="header-fecha-btn" id="btn-abrir-cal" onclick="abrirCalendario()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span id="label-fecha-sel">Hoy</span>
+      </button>
     </div>
   </div>
   <div class="header-right">
@@ -435,10 +646,45 @@
   </button>
 </div>
 
+<!-- Calendar Overlay -->
+<div class="cal-overlay" id="cal-overlay">
+  <div class="cal-card">
+    <div class="cal-header">
+      <div class="cal-header-top">
+        <span class="cal-header-title">Historial de Recorridos</span>
+        <button class="cal-header-close" onclick="cerrarCalendario()">&times;</button>
+      </div>
+      <div class="cal-header-fecha" id="cal-fecha-display">--</div>
+    </div>
+    <div class="cal-nav">
+      <span class="cal-nav-label" id="cal-mes-label">Julio 2026</span>
+      <div class="cal-nav-btns">
+        <button class="cal-nav-btn" onclick="calMesAnterior()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button class="cal-nav-btn" onclick="calMesSiguiente()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="cal-weekdays">
+      <div class="cal-weekday">Lu</div><div class="cal-weekday">Ma</div><div class="cal-weekday">Mi</div>
+      <div class="cal-weekday">Ju</div><div class="cal-weekday">Vi</div><div class="cal-weekday">Sá</div>
+      <div class="cal-weekday">Do</div>
+    </div>
+    <div class="cal-loading" id="cal-loading" style="display:none;"><div class="cal-spinner"></div> Consultando historial...</div>
+    <div class="cal-grid" id="cal-grid"></div>
+    <div class="cal-footer">
+      <div class="cal-legend"><div class="cal-legend-dot"></div> Días con recorridos registrados</div>
+      <button class="cal-today-btn" onclick="calIrAHoy()">Hoy</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
 	import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-	import { getFirestore, collection, query, where, onSnapshot, connectFirestoreEmulator, getDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+	import { getFirestore, collection, query, where, onSnapshot, connectFirestoreEmulator, getDoc, getDocs, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyA3M4jk_gWl80s7q8QseZ_co_mSm-WrmmU",
@@ -637,13 +883,158 @@
   }
 
   let fechaFiltro = new Date().toISOString().split('T')[0];
-  const inputFecha = document.getElementById('input-fecha');
-  inputFecha.value = fechaFiltro;
 
-  inputFecha.addEventListener('change', (e) => {
-      fechaFiltro = e.target.value;
-      cargarDatosPorFecha(fechaFiltro);
+  // ── Custom Calendar State ──
+  const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  let calAnio = new Date().getFullYear();
+  let calMes = new Date().getMonth();
+  let fechasConHistorial = new Set();
+  let calCacheKey = null; // tracks which month has been fetched
+
+  function formatFechaDisplay(dateStr) {
+    const [y, m, d] = dateStr.split('-');
+    return parseInt(d) + ' ' + MESES[parseInt(m)-1] + ' ' + y;
+  }
+
+  function actualizarLabelFecha() {
+    const hoy = new Date().toISOString().split('T')[0];
+    const label = document.getElementById('label-fecha-sel');
+    if (fechaFiltro === hoy) {
+      label.textContent = 'Hoy';
+    } else {
+      label.textContent = formatFechaDisplay(fechaFiltro);
+    }
+  }
+
+  async function fetchFechasDelMes(anio, mes) {
+    const key = anio + '-' + mes;
+    if (calCacheKey === key) return;
+    calCacheKey = key;
+
+    const loading = document.getElementById('cal-loading');
+    loading.style.display = 'flex';
+
+    const primerDia = anio + '-' + String(mes + 1).padStart(2, '0') + '-01';
+    const ultimoDia = anio + '-' + String(mes + 1).padStart(2, '0') + '-31';
+
+    fechasConHistorial.clear();
+
+    try {
+      const q1 = query(collection(db, 'live_status'), where('fecha', '>=', primerDia), where('fecha', '<=', ultimoDia));
+      const snap1 = await getDocs(q1);
+      snap1.forEach(d => fechasConHistorial.add(d.data().fecha));
+
+      const q2 = query(collection(db, 'rutas_historial'), where('fecha', '>=', primerDia), where('fecha', '<=', ultimoDia));
+      const snap2 = await getDocs(q2);
+      snap2.forEach(d => fechasConHistorial.add(d.data().fecha));
+    } catch(e) {
+      // silently fail, calendar still works
+    }
+
+    loading.style.display = 'none';
+    renderCalendario();
+  }
+
+  function renderCalendario() {
+    document.getElementById('cal-mes-label').textContent = MESES[calMes] + ' ' + calAnio;
+    document.getElementById('cal-fecha-display').textContent = formatFechaDisplay(fechaFiltro);
+
+    const grid = document.getElementById('cal-grid');
+    grid.innerHTML = '';
+
+    const hoy = new Date().toISOString().split('T')[0];
+    const primeroDeMes = new Date(calAnio, calMes, 1);
+    let diaInicio = primeroDeMes.getDay();
+    diaInicio = diaInicio === 0 ? 6 : diaInicio - 1;
+
+    const diasEnMes = new Date(calAnio, calMes + 1, 0).getDate();
+    const diasMesAnterior = new Date(calAnio, calMes, 0).getDate();
+
+    // Prev month fill
+    for (let i = diaInicio - 1; i >= 0; i--) {
+      const d = document.createElement('div');
+      d.className = 'cal-day otro-mes';
+      d.textContent = diasMesAnterior - i;
+      grid.appendChild(d);
+    }
+
+    // Current month
+    for (let dia = 1; dia <= diasEnMes; dia++) {
+      const fechaStr = calAnio + '-' + String(calMes + 1).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+      const d = document.createElement('div');
+      d.className = 'cal-day';
+      d.textContent = dia;
+
+      if (fechaStr === hoy) d.classList.add('hoy');
+      if (fechaStr === fechaFiltro) d.classList.add('seleccionado');
+      if (fechasConHistorial.has(fechaStr)) d.classList.add('dia-con-historial');
+
+      d.addEventListener('click', () => {
+        fechaFiltro = fechaStr;
+        cargarDatosPorFecha(fechaFiltro);
+        actualizarLabelFecha();
+        renderCalendario();
+        cerrarCalendario();
+      });
+
+      grid.appendChild(d);
+    }
+
+    // Next month fill
+    const totalCeldas = diaInicio + diasEnMes;
+    const restante = totalCeldas % 7 === 0 ? 0 : 7 - (totalCeldas % 7);
+    for (let i = 1; i <= restante; i++) {
+      const d = document.createElement('div');
+      d.className = 'cal-day otro-mes';
+      d.textContent = i;
+      grid.appendChild(d);
+    }
+  }
+
+  window.abrirCalendario = function() {
+    calAnio = parseInt(fechaFiltro.split('-')[0]);
+    calMes = parseInt(fechaFiltro.split('-')[1]) - 1;
+    document.getElementById('cal-overlay').classList.add('visible');
+    fetchFechasDelMes(calAnio, calMes);
+    renderCalendario();
+  };
+
+  window.cerrarCalendario = function() {
+    document.getElementById('cal-overlay').classList.remove('visible');
+  };
+
+  // Close on overlay background click
+  document.getElementById('cal-overlay').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) cerrarCalendario();
   });
+
+  window.calMesAnterior = function() {
+    calMes--;
+    if (calMes < 0) { calMes = 11; calAnio--; }
+    fetchFechasDelMes(calAnio, calMes);
+    renderCalendario();
+  };
+
+  window.calMesSiguiente = function() {
+    calMes++;
+    if (calMes > 11) { calMes = 0; calAnio++; }
+    fetchFechasDelMes(calAnio, calMes);
+    renderCalendario();
+  };
+
+  window.calIrAHoy = function() {
+    const hoy = new Date();
+    calAnio = hoy.getFullYear();
+    calMes = hoy.getMonth();
+    fechaFiltro = hoy.toISOString().split('T')[0];
+    cargarDatosPorFecha(fechaFiltro);
+    actualizarLabelFecha();
+    fetchFechasDelMes(calAnio, calMes);
+    renderCalendario();
+    cerrarCalendario();
+  };
+
+  actualizarLabelFecha();
 
   function cargarDatosPorFecha(fecha) {
       if (unsubscribeSnapshot) {
