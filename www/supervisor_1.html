@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Panel Supervisor — Recolectores</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap');
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --verde: #1a7a4a;
+    --verde-claro: #e8f5ee;
+    --rojo: #c0392b;
+    --amarillo: #e6a817;
+    --gris: #6b7280;
+    --gris-claro: #f3f4f6;
+    --borde: #e5e7eb;
+    --texto: #111827;
+    --texto-sec: #6b7280;
+    --sidebar: 300px;
+  }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--gris-claro);
+    color: var(--texto);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    background: #fff;
+    border-bottom: 1px solid var(--borde);
+    padding: calc(12px + env(safe-area-inset-top)) 20px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    z-index: 1000;
+  }
+
+  .header-left { display: flex; align-items: center; gap: 10px; }
+  .header-logo {
+    width: 30px; height: 30px; background: var(--verde);
+    border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  }
+  .header-logo svg { width: 17px; height: 17px; }
+  .header-title { font-size: 15px; font-weight: 600; }
+  .header-sub { font-size: 12px; color: var(--texto-sec); }
+
+  .header-right { display: flex; align-items: center; gap: 12px; }
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--verde-claro); color: var(--verde);
+    font-size: 12px; font-weight: 500;
+    padding: 5px 12px; border-radius: 20px;
+  }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--verde); animation: pulsar 1.2s infinite; }
+  @keyframes pulsar { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .header-fecha {
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    color: var(--texto-sec);
+    border: none;
+    background: transparent;
+    outline: none;
+    cursor: pointer;
+    margin-top: 2px;
+  }
+  .header-fecha::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.6;
+    transition: 0.2s;
+  }
+  .header-fecha::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+
+  .layout { display: flex; flex: 1; overflow: hidden; }
+
+  .sidebar {
+    width: var(--sidebar);
+    background: #fff;
+    border-right: 1px solid var(--borde);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .sidebar-scroll { flex: 1; overflow-y: auto; padding: 14px; }
+
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--texto-sec);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin: 14px 0 8px;
+  }
+  .section-title:first-child { margin-top: 0; }
+
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+  .stat-box {
+    background: var(--gris-claro);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .stat-box .s-val { font-size: 22px; font-weight: 700; color: var(--texto); font-family: 'DM Mono', monospace; }
+  .stat-box .s-lab { font-size: 11px; color: var(--texto-sec); margin-top: 1px; }
+
+  .camion-card {
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .camion-card:hover { border-color: var(--verde); background: var(--verde-claro); }
+  .camion-card.seleccionado { border-color: var(--verde); background: var(--verde-claro); }
+
+  .camion-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .camion-nombre { font-size: 13px; font-weight: 600; }
+  .camion-zona { font-size: 11px; color: var(--texto-sec); }
+
+  .estado-badge {
+    font-size: 10px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 20px;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .estado-activo { background: var(--verde-claro); color: var(--verde); }
+  .estado-inactivo { background: var(--gris-claro); color: var(--gris); }
+  .estado-finalizado { background: #eef2ff; color: #4338ca; }
+  .estado-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .camion-stats { display: flex; gap: 12px; }
+  .camion-stat { font-size: 11px; color: var(--texto-sec); }
+  .camion-stat strong { color: var(--texto); font-weight: 600; font-family: 'DM Mono', monospace; }
+
+  .camion-coords {
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    color: var(--texto-sec);
+    margin-top: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .barra-mini { height: 4px; background: var(--borde); border-radius: 2px; margin-top: 7px; overflow: hidden; }
+  .barra-mini-fill { height: 100%; background: var(--verde); border-radius: 2px; transition: width 0.5s; }
+
+  .map-area { flex: 1; position: relative; }
+  #mapa { width: 100%; height: 100%; }
+
+  .map-controls {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 999;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .map-btn {
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    color: var(--texto);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .map-btn:hover { background: var(--gris-claro); }
+  .map-btn.activo { background: var(--verde); color: #fff; border-color: var(--verde); }
+
+  .leyenda {
+    position: absolute;
+    bottom: 24px;
+    left: 12px;
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    padding: 10px 14px;
+    z-index: 999;
+    font-size: 12px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .leyenda-item { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+  .leyenda-item:last-child { margin-bottom: 0; }
+  .leyenda-linea { width: 20px; height: 3px; border-radius: 2px; }
+  .leyenda-punto { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; }
+
+  .panel-resumen {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 12px;
+    padding: 14px;
+    z-index: 999;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    width: 260px;
+    display: none;
+    animation: fadeIn 0.2s ease;
+  }
+  @keyframes fadeIn { from {opacity:0; transform:translateY(-10px);} to {opacity:1; transform:translateY(0);} }
+  .panel-resumen.visible { display: block; }
+  .pr-titulo { font-size: 15px; font-weight: 600; color: var(--texto); }
+  .pr-sub { font-size: 12px; color: var(--texto-sec); margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pr-item { background: var(--fondo); padding: 8px; border-radius: 8px; }
+  .pr-item span { display: block; font-size: 10px; color: var(--texto-sec); text-transform: uppercase; margin-bottom: 2px; }
+  .pr-item strong { display: block; font-size: 13px; font-family: 'DM Mono', monospace; }
+
+  /* Bottom navigation styling (mobile only) */
+  .bottom-nav {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: calc(60px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--borde);
+    z-index: 2000;
+    justify-content: space-around;
+    align-items: center;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .nav-tab {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    color: var(--texto-sec);
+    cursor: pointer;
+    gap: 4px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    transition: color 0.2s;
+  }
+
+  .nav-tab svg {
+    width: 20px;
+    height: 20px;
+    transition: transform 0.2s;
+  }
+
+  .nav-tab.activo {
+    color: var(--verde);
+    font-weight: 600;
+  }
+
+  .nav-tab.activo svg {
+    transform: scale(1.1);
+  }
+
+  /* Responsive styles for tablets and mobiles */
+  @media (max-width: 768px) {
+    .layout {
+      position: relative;
+      height: calc(100vh - 55px - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    }
+    
+    .sidebar {
+      width: 100%;
+      height: 100%;
+      border-right: none;
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: none; /* Hidden by default when showing map */
+    }
+
+    .map-area {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+
+    .bottom-nav {
+      display: flex;
+    }
+
+    body {
+      padding-bottom: calc(60px + env(safe-area-inset-bottom));
+    }
+
+    /* Tab toggles classes */
+    body.show-list .sidebar {
+      display: flex;
+    }
+
+    body.show-list .map-area {
+      display: none;
+    }
+    
+    /* Make stats grid look cleaner on mobile sidebar */
+    .stats-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    
+    .sidebar-scroll {
+      padding: 12px;
+    }
+
+    header {
+      padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    }
+    .header-sub {
+      font-size: 11px;
+    }
+    .live-badge {
+      font-size: 11px;
+      padding: 4px 10px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <div class="header-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+        <path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/>
+        <circle cx="5.5" cy="18.5" r="2.5"/>
+        <circle cx="18.5" cy="18.5" r="2.5"/>
+      </svg>
+    </div>
+    <div>
+      <div class="header-title">Panel Supervisor</div>
+      <input type="date" id="input-fecha" class="header-fecha">
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><span class="live-dot"></span> En vivo</div>
+    <span id="hora-live" style="font-size:13px; font-family:'DM Mono',monospace; color:var(--texto-sec);">--:--</span>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="sidebar">
+    <div class="sidebar-scroll">
+      <div class="section-title">Resumen del día</div>
+      <div class="stats-grid">
+        <div class="stat-box"><div class="s-val" id="st-activos">0</div><div class="s-lab">Activos ahora</div></div>
+        <div class="stat-box"><div class="s-val" id="st-total">0</div><div class="s-lab">Recorridos hoy</div></div>
+        <div class="stat-box"><div class="s-val" id="st-puntos">0</div><div class="s-lab">Puntos GPS</div></div>
+        <div class="stat-box"><div class="s-val" id="st-finalizados">0</div><div class="s-lab">Finalizados</div></div>
+      </div>
+
+      <div class="section-title">Camiones</div>
+      <div id="lista-camiones">
+        <div style="font-size:13px; color:var(--texto-sec); padding: 10px 0;">Esperando datos de Firebase...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="map-area">
+    <div id="mapa"></div>
+
+    <div class="map-controls">
+      <button class="map-btn" onclick="centrarMapa()">Centrar mapa</button>
+      <button class="map-btn activo" id="btn-seguir" onclick="toggleSeguir()">Seguir activos</button>
+      <button class="map-btn" id="btn-ver-todos" style="display:none; border-color:var(--verde); color:var(--verde);" onclick="mostrarTodos()">Mostrar todos</button>
+    </div>
+
+    <div class="panel-resumen" id="panel-resumen">
+      <div class="pr-titulo" id="pr-camion">Camión</div>
+      <div class="pr-sub" id="pr-zona">Zona</div>
+      <div class="pr-grid">
+        <div class="pr-item"><span>Inicio</span><strong id="pr-inicio">--:--</strong></div>
+        <div class="pr-item"><span>Fin</span><strong id="pr-fin">--:--</strong></div>
+        <div class="pr-item"><span>Duración</span><strong id="pr-duracion">--:--</strong></div>
+        <div class="pr-item"><span>Puntos GPS</span><strong id="pr-puntos">0</strong></div>
+      </div>
+    </div>
+
+    <div class="leyenda">
+      <div class="leyenda-item">
+        <div class="leyenda-linea" style="background:#1a7a4a;"></div>
+        <span>Recorrido activo</span>
+      </div>
+      <div class="leyenda-item">
+        <div class="leyenda-linea" style="background:#6b7280; border-top: 2px dashed #6b7280; height:0;"></div>
+        <span>Recorrido finalizado</span>
+      </div>
+      <div class="leyenda-item">
+        <div class="leyenda-punto" style="background:#1a7a4a; border-color:#1a7a4a;"></div>
+        <span>Posición actual</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="bottom-nav">
+  <button class="nav-tab activo" id="tab-btn-map" onclick="showTab('mapa')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <polygon points="3 6 9 3 15 6 21 3 21 18 15 15 9 18 3 15"/>
+      <line x1="9" y1="3" x2="9" y2="18"/>
+      <line x1="15" y1="6" x2="15" y2="21"/>
+    </svg>
+    <span>Mapa</span>
+  </button>
+  <button class="nav-tab" id="tab-btn-list" onclick="showTab('camiones')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <rect x="1" y="3" width="15" height="13" rx="2" ry="2"/>
+      <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
+      <circle cx="5.5" cy="18.5" r="2.5"/>
+      <circle cx="18.5" cy="18.5" r="2.5"/>
+    </svg>
+    <span>Camiones</span>
+  </button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module">
+	import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+	import { getFirestore, collection, query, where, onSnapshot, connectFirestoreEmulator, getDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyA3M4jk_gWl80s7q8QseZ_co_mSm-WrmmU",
+    authDomain: "recorrido-basureros.firebaseapp.com",
+    projectId: "recorrido-basureros",
+    storageBucket: "recorrido-basureros.firebasestorage.app",
+    messagingSenderId: "103902995101",
+    appId: "1:103902995101:web:3f5a3e328bdb8ce29eaa74"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+      connectFirestoreEmulator(db, 'localhost', 8080);
+  } else {
+      connectFirestoreEmulator(db, '10.0.2.2', 8080);
+  }
+
+  const mapa = L.map('mapa').setView([-37.3217, -59.1332], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap'
+  }).addTo(mapa);
+
+  const truckColors = {
+      'Camión 1': '#1a7a4a',
+      'Camión 2': '#2563eb',
+      'Camión 3': '#9333ea',
+      'Camión 4': '#ea580c',
+      'Camión 5': '#0891b2'
+  };
+  function getColor(camion) { return truckColors[camion] || '#6b7280'; }
+
+  let capas = {};
+  let markers = {};
+  let seguirActivos = true;
+  let camionSeleccionado = null;
+  let recorridosData = {};
+  let unsubscribeSnapshot = null;
+
+  const iconoTruck = (color) => L.divIcon({
+    html: `<div style="width:26px;height:26px;background:${color};border-radius:50%;border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5">
+        <path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/>
+        <circle cx="5.5" cy="18.5" r="2"/>
+        <circle cx="18.5" cy="18.5" r="2"/>
+      </svg>
+    </div>`,
+    className: '',
+    iconSize: [26, 26],
+    iconAnchor: [13, 13]
+  });
+
+  function formatTiempoSegundos(s) {
+    if(s === undefined || s === null) return '--:--';
+    const m = Math.floor(s / 60).toString().padStart(2,'0');
+    const seg = (s % 60).toString().padStart(2,'0');
+    return m + ':' + seg;
+  }
+
+  window.mostrarTodos = function() {
+      camionSeleccionado = null;
+      renderSidebar();
+      renderMapa();
+  };
+
+  function renderMapa() {
+    Object.keys(capas).forEach(id => capas[id].forEach(c => mapa.removeLayer(c)));
+    Object.keys(markers).forEach(id => mapa.removeLayer(markers[id]));
+    capas = {};
+    markers = {};
+
+    const ids = Object.keys(recorridosData);
+    
+    if (camionSeleccionado && recorridosData[camionSeleccionado]) {
+        document.getElementById('btn-ver-todos').style.display = 'block';
+        const r = recorridosData[camionSeleccionado];
+        document.getElementById('panel-resumen').classList.add('visible');
+        document.getElementById('pr-camion').textContent = r.camion;
+        document.getElementById('pr-zona').textContent = r.zona + ' · ' + r.chofer;
+        document.getElementById('pr-inicio').textContent = r.horaInicio || '--:--';
+        document.getElementById('pr-fin').textContent = r.horaFin || '--:--';
+        document.getElementById('pr-duracion').textContent = formatTiempoSegundos(r.duracionSegundos);
+        document.getElementById('pr-puntos').textContent = (r.puntos || []).length;
+    } else {
+        document.getElementById('btn-ver-todos').style.display = 'none';
+        document.getElementById('panel-resumen').classList.remove('visible');
+    }
+
+    ids.forEach(id => {
+        if (camionSeleccionado && camionSeleccionado !== id) return;
+
+        const recorrido = recorridosData[id];
+        const color = getColor(recorrido.camion);
+        capas[id] = [];
+
+        const puntos = recorrido.puntos || [];
+        if (puntos.length >= 2) {
+          const coords = puntos.map(p => [p.lat, p.lng]);
+          const linea = L.polyline(coords, {
+            color,
+            weight: 4,
+            opacity: recorrido.estado === 'activo' ? 0.9 : 0.5,
+            dashArray: recorrido.estado === 'finalizado' ? '8,6' : null
+          }).addTo(mapa);
+          capas[id].push(linea);
+        }
+
+        if (recorrido.ultimaUbicacion && recorrido.estado === 'activo') {
+          const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color) })
+            .addTo(mapa)
+            .bindPopup(`<b>${recorrido.camion}</b><br>${recorrido.zona}<br>Puntos: ${puntos.length}`);
+          markers[id] = m;
+        }
+    });
+
+    if (seguirActivos && camionSeleccionado && recorridosData[camionSeleccionado]?.ultimaUbicacion && recorridosData[camionSeleccionado]?.estado === 'activo') {
+        mapa.setView([recorridosData[camionSeleccionado].ultimaUbicacion.lat, recorridosData[camionSeleccionado].ultimaUbicacion.lng], mapa.getZoom());
+    }
+  }
+
+  function renderSidebar() {
+    const lista = document.getElementById('lista-camiones');
+    const ids = Object.keys(recorridosData);
+    if (ids.length === 0) {
+      lista.innerHTML = '<div style="font-size:13px;color:var(--texto-sec);padding:20px 10px;text-align:center;background:var(--fondo);border-radius:10px;margin-top:10px;">No hay recorridos para esta fecha.</div>';
+      document.getElementById('st-activos').textContent = 0;
+      document.getElementById('st-total').textContent = 0;
+      document.getElementById('st-puntos').textContent = 0;
+      document.getElementById('st-finalizados').textContent = 0;
+      return;
+    }
+
+    let activos = 0, puntosTot = 0, finalizados = 0;
+    lista.innerHTML = '';
+
+    ids.forEach((id) => {
+      const r = recorridosData[id];
+      const color = getColor(r.camion);
+      const puntos = (r.puntos || []).length;
+      if (r.estado === 'activo') activos++;
+      if (r.estado === 'finalizado') finalizados++;
+      puntosTot += puntos;
+
+      const card = document.createElement('div');
+      card.className = 'camion-card' + (camionSeleccionado === id ? ' seleccionado' : '');
+      card.onclick = async () => {
+        if (camionSeleccionado === id) {
+            camionSeleccionado = null;
+        } else {
+            camionSeleccionado = id;
+            if (r.estado === 'finalizado' && (!r.puntos || r.puntos.length === 0)) {
+                // Obtener historial bajo demanda si está finalizado
+                const histSnap = await getDoc(doc(db, 'rutas_historial', id));
+                if (histSnap.exists()) {
+                    r.puntos = histSnap.data().puntos || [];
+                }
+            }
+            if (r.ultimaUbicacion) mapa.setView([r.ultimaUbicacion.lat, r.ultimaUbicacion.lng], 15);
+            else if (r.puntos && r.puntos.length) mapa.setView([r.puntos[0].lat, r.puntos[0].lng], 14);
+        }
+        renderSidebar();
+        renderMapa();
+      };
+
+      const estadoClass = r.estado === 'activo' ? 'estado-activo' : r.estado === 'finalizado' ? 'estado-finalizado' : 'estado-inactivo';
+      const estadoTxt = r.estado === 'activo' ? 'En recorrido' : r.estado === 'finalizado' ? 'Finalizado' : 'Inactivo';
+      const pct = Math.min(puntos * 2, 100);
+      const coordsTxt = r.ultimaUbicacion ? r.ultimaUbicacion.lat + ', ' + r.ultimaUbicacion.lng : 'Sin datos GPS';
+
+      card.innerHTML = `
+        <div class="camion-header">
+          <div>
+            <div class="camion-nombre" style="color:${color}">${r.camion}</div>
+            <div class="camion-zona">${r.zona} · ${r.chofer}</div>
+          </div>
+          <div class="estado-badge ${estadoClass}">
+            <span class="estado-dot"></span>${estadoTxt}
+          </div>
+        </div>
+        <div class="camion-stats">
+          <div class="camion-stat">Puntos: <strong>${puntos}</strong></div>
+          <div class="camion-stat">Inicio: <strong>${r.horaInicio || '--'}</strong></div>
+          ${r.horaFin ? `<div class="camion-stat">Fin: <strong>${r.horaFin}</strong></div>` : ''}
+        </div>
+        <div class="camion-coords">${coordsTxt}</div>
+        <div class="barra-mini"><div class="barra-mini-fill" style="width:${pct}%; background:${color};"></div></div>
+      `;
+      lista.appendChild(card);
+    });
+
+    document.getElementById('st-activos').textContent = activos;
+    document.getElementById('st-total').textContent = ids.length;
+    document.getElementById('st-puntos').textContent = puntosTot;
+    document.getElementById('st-finalizados').textContent = finalizados;
+  }
+
+  let fechaFiltro = new Date().toISOString().split('T')[0];
+  const inputFecha = document.getElementById('input-fecha');
+  inputFecha.value = fechaFiltro;
+
+  inputFecha.addEventListener('change', (e) => {
+      fechaFiltro = e.target.value;
+      cargarDatosPorFecha(fechaFiltro);
+  });
+
+  function cargarDatosPorFecha(fecha) {
+      if (unsubscribeSnapshot) {
+          unsubscribeSnapshot();
+      }
+      
+      recorridosData = {};
+      camionSeleccionado = null;
+      renderSidebar();
+      renderMapa();
+      
+      const q = query(collection(db, 'live_status'), where('fecha', '==', fecha));
+      unsubscribeSnapshot = onSnapshot(q, (snap) => {
+        snap.docChanges().forEach(change => {
+          const id = change.doc.id;
+          const data = change.doc.data();
+          if (change.type !== 'removed') {
+            recorridosData[id] = data;
+          } else {
+            delete recorridosData[id];
+          }
+        });
+        renderSidebar();
+        renderMapa();
+      });
+  }
+
+  // Carga inicial
+  cargarDatosPorFecha(fechaFiltro);
+
+  window.centrarMapa = function() {
+    const activos = Object.values(recorridosData).filter(r => r.ultimaUbicacion);
+    if (activos.length) {
+      const lats = activos.map(r => r.ultimaUbicacion.lat);
+      const lngs = activos.map(r => r.ultimaUbicacion.lng);
+      mapa.fitBounds([[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]], { padding: [40,40] });
+    } else {
+      mapa.setView([-37.3217, -59.1332], 13);
+    }
+  };
+
+  window.toggleSeguir = function() {
+    seguirActivos = !seguirActivos;
+    document.getElementById('btn-seguir').classList.toggle('activo', seguirActivos);
+  };
+
+  setInterval(() => {
+    const d = new Date();
+    document.getElementById('hora-live').textContent =
+      d.getHours().toString().padStart(2,'0') + ':' +
+      d.getMinutes().toString().padStart(2,'0') + ':' +
+      d.getSeconds().toString().padStart(2,'0');
+  }, 1000);
+
+  window.showTab = function(tabName) {
+    const body = document.body;
+    const btnMap = document.getElementById('tab-btn-map');
+    const btnList = document.getElementById('tab-btn-list');
+
+    if (tabName === 'mapa') {
+      body.classList.remove('show-list');
+      btnMap.classList.add('activo');
+      btnList.classList.remove('activo');
+      if (typeof mapa !== 'undefined') {
+        setTimeout(() => mapa.invalidateSize(), 100);
+      }
+    } else {
+      body.classList.add('show-list');
+      btnMap.classList.remove('activo');
+      btnList.classList.add('activo');
+    }
+  };
+</script>
+</body>
+</html>

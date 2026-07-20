@@ -1,0 +1,23 @@
+{
+  "short_name": "Recolectores",
+  "name": "Sistema de Logística - Recolectores",
+  "description": "Seguimiento de recorridos en tiempo real.",
+  "icons": [
+    {
+      "src": "assets/icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "start_url": "./index.html",
+  "display": "standalone",
+  "theme_color": "#1a7a4a",
+  "background_color": "#f9fafb",
+  "orientation": "portrait"
+}

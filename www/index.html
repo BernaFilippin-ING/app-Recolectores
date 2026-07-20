@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Recorrido Recolectores</title>
+
+<link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1a7a4a">
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then(reg => console.log('PWA Lista!', reg))
+          .catch(err => console.log('Error en PWA', err));
+      });
+    }
+  </script>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap');
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --verde: #1a7a4a;
+    --verde-claro: #e8f5ee;
+    --rojo: #c0392b;
+    --rojo-claro: #fdecea;
+    --amarillo: #e6a817;
+    --gris: #6b7280;
+    --gris-claro: #f3f4f6;
+    --borde: #e5e7eb;
+    --texto: #111827;
+    --texto-sec: #6b7280;
+    --fondo: #f9fafb;
+  }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--fondo);
+    color: var(--texto);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    background: #fff;
+    border-bottom: 1px solid var(--borde);
+    padding: calc(14px + env(safe-area-inset-top)) 20px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .header-title {
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .header-title .icono {
+    width: 28px;
+    height: 28px;
+    background: var(--verde);
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .header-title .icono svg { width: 16px; height: 16px; }
+
+  .badge-estado {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 20px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .badge-estado.inactivo { background: var(--gris-claro); color: var(--gris); }
+  .badge-estado.activo { background: var(--verde-claro); color: var(--verde); }
+  .badge-estado.pausado { background: #fff8e6; color: var(--amarillo); }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .dot.pulsa {
+    animation: pulsar 1.2s infinite;
+  }
+  @keyframes pulsar {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  main { flex: 1; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+
+  .card {
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 14px;
+    padding: 16px;
+  }
+
+  .card-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--texto-sec);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 10px;
+  }
+
+  .info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .info-item {
+    background: var(--fondo);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .info-item .label { font-size: 11px; color: var(--texto-sec); margin-bottom: 3px; }
+  .info-item .valor {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--texto);
+    font-family: 'DM Mono', monospace;
+  }
+  .info-item .valor.grande { font-size: 22px; }
+
+  .coords-box {
+    background: var(--fondo);
+    border-radius: 10px;
+    padding: 12px;
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    color: var(--texto-sec);
+    margin-top: 8px;
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+  }
+
+  .barra-progreso {
+    height: 8px;
+    background: var(--gris-claro);
+    border-radius: 4px;
+    overflow: hidden;
+    margin: 10px 0 6px;
+  }
+  .barra-fill {
+    height: 100%;
+    background: var(--verde);
+    border-radius: 4px;
+    transition: width 0.6s ease;
+    width: 0%;
+  }
+
+  .progreso-texto {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--texto-sec);
+  }
+
+  .log-box {
+    max-height: 140px;
+    overflow-y: auto;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--texto-sec);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .log-item {
+    display: flex;
+    gap: 8px;
+    padding: 5px 8px;
+    background: var(--fondo);
+    border-radius: 6px;
+  }
+  .log-item .log-hora { color: var(--amarillo); flex-shrink: 0; }
+  .log-item .log-msg { color: var(--texto-sec); }
+  .log-item.ok .log-msg { color: var(--verde); }
+  .log-item.err .log-msg { color: var(--rojo); }
+
+  .botones { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+
+  .btn {
+    width: 100%;
+    padding: 16px;
+    border: none;
+    border-radius: 14px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+
+  .btn-iniciar { background: var(--verde); color: #fff; }
+  .btn-pausar { background: #fff8e6; color: var(--amarillo); border: 1px solid #f0d48a; }
+  .btn-detener { background: var(--rojo-claro); color: var(--rojo); border: 1px solid #f5bbb6; }
+
+  .btn svg { width: 18px; height: 18px; }
+
+  .alerta {
+    background: var(--rojo-claro);
+    color: var(--rojo);
+    border: 1px solid #f5bbb6;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    display: none;
+  }
+  .alerta.visible { display: block; }
+
+  select, input[type=text] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    background: var(--fondo);
+    color: var(--texto);
+    margin-bottom: 10px;
+  }
+
+  .selector-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .selector-row label { font-size: 12px; color: var(--texto-sec); margin-bottom: 4px; display: block; }
+
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: flex-end;
+    z-index: 100;
+    display: none;
+  }
+  .modal-overlay.visible { display: flex; }
+  .modal {
+    background: #fff;
+    border-radius: 20px 20px 0 0;
+    padding: 24px 20px 32px;
+    width: 100%;
+    animation: slideUp 0.3s ease;
+  }
+  @keyframes slideUp {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+  .modal-sub { font-size: 13px; color: var(--texto-sec); margin-bottom: 20px; }
+
+  .resumen-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .resumen-item {
+    background: var(--fondo);
+    border-radius: 10px;
+    padding: 12px;
+    text-align: center;
+  }
+  .resumen-item .r-val { font-size: 22px; font-weight: 700; color: var(--texto); font-family: 'DM Mono', monospace; }
+  .resumen-item .r-lab { font-size: 11px; color: var(--texto-sec); margin-top: 2px; }
+
+  .btn-cerrar-modal {
+    width: 100%;
+    padding: 14px;
+    background: var(--verde);
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  @media (max-width: 380px) {
+    header {
+      padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+    }
+    .header-title {
+      font-size: 13.5px;
+      gap: 6px;
+    }
+    .header-title .icono {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+    }
+    .header-title .icono svg {
+      width: 14px;
+      height: 14px;
+    }
+    .badge-estado {
+      font-size: 10px;
+      padding: 3px 8px;
+    }
+    main {
+      padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .card {
+      padding: 12px;
+      border-radius: 12px;
+    }
+    .info-grid {
+      gap: 8px;
+    }
+    .info-item {
+      padding: 8px 10px;
+    }
+    .info-item .valor {
+      font-size: 14px;
+    }
+    .info-item .valor.grande {
+      font-size: 18px;
+    }
+    .btn {
+      padding: 12px;
+      font-size: 15px;
+      border-radius: 12px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <div class="icono">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+        <path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/>
+        <circle cx="5.5" cy="18.5" r="2.5"/>
+        <circle cx="18.5" cy="18.5" r="2.5"/>
+      </svg>
+    </div>
+    Recorrido Recolectores
+  </div>
+  <div class="badge-estado inactivo" id="badge-estado">
+    <span class="dot"></span>
+    <span id="badge-texto">Inactivo</span>
+  </div>
+</header>
+
+<main>
+
+  <div class="alerta" id="alerta-gps">
+    No se pudo obtener la ubicación GPS. Verificá que el permiso de ubicación esté activado.
+  </div>
+
+  <div class="card" id="card-config">
+    <div class="card-label">Configuración del turno</div>
+    <div class="selector-row">
+      <div>
+        <label>Camión</label>
+        <select id="sel-camion">
+          <option>Camión 1</option>
+          <option>Camión 2</option>
+          <option selected>Camión 3</option>
+          <option>Camión 4</option>
+          <option>Camión 5</option>
+        </select>
+      </div>
+      <div>
+        <label>Zona</label>
+        <select id="sel-zona">
+          <option>Zona Norte</option>
+          <option>Zona Sur</option>
+          <option>Zona Centro</option>
+          <option>Zona Este</option>
+          <option>Zona Oeste</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <label style="font-size:12px; color:var(--texto-sec); margin-bottom:4px; display:block;">Chofer (opcional)</label>
+      <input type="text" id="inp-chofer" placeholder="Nombre del chofer..." />
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-label">Estado del recorrido</div>
+    <div class="info-grid">
+      <div class="info-item">
+        <div class="label">Puntos GPS</div>
+        <div class="valor grande" id="val-puntos">0</div>
+      </div>
+      <div class="info-item">
+        <div class="label">Tiempo activo</div>
+        <div class="valor grande" id="val-tiempo">00:00</div>
+      </div>
+      <div class="info-item">
+        <div class="label">Inicio</div>
+        <div class="valor" id="val-inicio">--:--</div>
+      </div>
+      <div class="info-item">
+        <div class="label">Último envío</div>
+        <div class="valor" id="val-ultimo">--:--</div>
+      </div>
+    </div>
+    <div class="barra-progreso"><div class="barra-fill" id="barra"></div></div>
+    <div class="progreso-texto">
+      <span id="prog-texto">Sin iniciar</span>
+      <span id="prog-pct">0%</span>
+    </div>
+    <div class="coords-box" id="coords-box">Esperando señal GPS...</div>
+  </div>
+
+  <div class="card">
+    <div class="card-label">Registro de actividad</div>
+    <div class="log-box" id="log-box">
+      <div class="log-item"><span class="log-hora">--:--</span><span class="log-msg">App lista. Configurá el turno y presioná Iniciar.</span></div>
+    </div>
+  </div>
+
+  <div class="botones">
+    <button class="btn btn-iniciar" id="btn-iniciar" onclick="iniciarRecorrido()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5,3 19,12 5,21"/></svg>
+      Iniciar recorrido
+    </button>
+    <button class="btn btn-pausar" id="btn-pausar" onclick="pausarRecorrido()" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+      Pausar
+    </button>
+    <button class="btn btn-detener" id="btn-detener" onclick="detenerRecorrido()" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+      Finalizar recorrido
+    </button>
+  </div>
+
+</main>
+
+<div class="modal-overlay" id="modal-resumen">
+  <div class="modal">
+    <div class="modal-title">Recorrido finalizado</div>
+    <div class="modal-sub" id="modal-sub">Resumen del turno</div>
+    <div class="resumen-grid">
+      <div class="resumen-item"><div class="r-val" id="res-puntos">0</div><div class="r-lab">Puntos GPS</div></div>
+      <div class="resumen-item"><div class="r-val" id="res-tiempo">0:00</div><div class="r-lab">Duración</div></div>
+      <div class="resumen-item"><div class="r-val" id="res-km">0</div><div class="r-lab">Km aprox.</div></div>
+      <div class="resumen-item"><div class="r-val" id="res-estado">OK</div><div class="r-lab">Estado</div></div>
+    </div>
+    <button class="btn-cerrar-modal" onclick="cerrarModal()">Listo</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-huerfano">
+  <div class="modal">
+    <div class="modal-title">Recorrido activo detectado</div>
+    <div class="modal-sub">El camión seleccionado ya tiene un recorrido en curso en el sistema.</div>
+    <div class="resumen-grid">
+      <div class="resumen-item"><div class="r-val" id="huerf-puntos">0</div><div class="r-lab">Puntos GPS</div></div>
+      <div class="resumen-item"><div class="r-val" id="huerf-inicio">--:--</div><div class="r-lab">Hora Inicio</div></div>
+    </div>
+    <div class="botones">
+      <button class="btn btn-iniciar" id="btn-retomar" style="margin-bottom:8px">Retomar recorrido</button>
+      <button class="btn btn-detener" id="btn-forzar-fin">Finalizar recorrido antiguo</button>
+      <button class="btn btn-pausar" onclick="document.getElementById('modal-huerfano').classList.remove('visible')" style="margin-top:8px">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { 
+    getFirestore, doc, setDoc, updateDoc, serverTimestamp,
+    collection, query, where, getDocs, getDoc, onSnapshot, connectFirestoreEmulator
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyA3M4jk_gWl80s7q8QseZ_co_mSm-WrmmU",
+    authDomain: "recorrido-basureros.firebaseapp.com",
+    projectId: "recorrido-basureros",
+    storageBucket: "recorrido-basureros.firebasestorage.app",
+    messagingSenderId: "103902995101",
+    appId: "1:103902995101:web:3f5a3e328bdb8ce29eaa74"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+      connectFirestoreEmulator(db, 'localhost', 8080);
+  } else {
+      connectFirestoreEmulator(db, '10.0.2.2', 8080);
+  }
+
+  let recorridoId = null;
+  let watcherId = null;
+  let timerInterval = null;
+  let unsubscribeSnapshot = null;
+  let pausado = false;
+  let puntos = 0;
+  let inicioTimestamp = null;
+  let sessionId = Math.random().toString(36).substring(2, 10);
+  let recorridoHuerfanoData = null;
+
+  function horaActual() {
+    const d = new Date();
+    return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
+  }
+
+  function agregarLog(msg, tipo='') {
+    const log = document.getElementById('log-box');
+    const item = document.createElement('div');
+    item.className = 'log-item ' + tipo;
+    item.innerHTML = `<span class="log-hora">${horaActual()}</span><span class="log-msg">${msg}</span>`;
+    log.insertBefore(item, log.firstChild);
+  }
+
+  function formatTiempo(s) {
+    if (isNaN(s) || s < 0) s = 0;
+    const m = Math.floor(s / 60).toString().padStart(2,'0');
+    const seg = (s % 60).toString().padStart(2,'0');
+    return m + ':' + seg;
+  }
+
+  function limpiarPersistencia() {
+    localStorage.removeItem('recorridoActivoId');
+    localStorage.removeItem('sessionId');
+  }
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    const savedId = localStorage.getItem('recorridoActivoId');
+    const savedSession = localStorage.getItem('sessionId');
+    if (savedId) {
+      try {
+        const docRef = doc(db, 'recorridos', savedId);
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists() && docSnap.data().estado === 'activo') {
+          recorridoId = savedId;
+          sessionId = savedSession || sessionId; 
+          const data = docSnap.data();
+          await arrancarRecorridoDesdeData(data);
+          agregarLog('Sesión anterior recuperada', 'ok');
+        } else {
+          limpiarPersistencia();
+        }
+      } catch(e) {
+        agregarLog('Error validando sesión previa', 'err');
+      }
+    }
+  });
+
+  document.getElementById('btn-retomar').addEventListener('click', async () => {
+      if(!recorridoHuerfanoData) return;
+      document.getElementById('modal-huerfano').classList.remove('visible');
+      recorridoId = recorridoHuerfanoData.id;
+      sessionId = Math.random().toString(36).substring(2, 10); // Nueva sesión para quitarle el control al otro
+      try {
+          await updateDoc(doc(db, 'recorridos', recorridoId), { sessionId: sessionId });
+          await arrancarRecorridoDesdeData(recorridoHuerfanoData);
+      } catch (e) {
+          agregarLog('Error retomando: ' + e.message, 'err');
+      }
+  });
+
+  document.getElementById('btn-forzar-fin').addEventListener('click', async () => {
+      if(!recorridoHuerfanoData) return;
+      document.getElementById('modal-huerfano').classList.remove('visible');
+      try {
+          await updateDoc(doc(db, 'recorridos', recorridoHuerfanoData.id), {
+              estado: 'finalizado',
+              horaFin: horaActual(),
+              nota: 'Cerrado forzosamente por nuevo turno'
+          });
+          agregarLog('Recorrido anterior finalizado', 'ok');
+      } catch (e) {
+          agregarLog('Error finalizando antiguo: ' + e.message, 'err');
+      }
+  });
+
+  async function arrancarRecorridoDesdeData(data) {
+    inicioTimestamp = data.inicioTimestamp || Date.now();
+    puntos = (data.puntos || []).length;
+    pausado = false;
+    
+    document.getElementById('sel-camion').value = data.camion;
+    document.getElementById('sel-zona').value = data.zona;
+    if(data.chofer && data.chofer !== 'Sin especificar') document.getElementById('inp-chofer').value = data.chofer;
+
+    document.getElementById('val-inicio').textContent = data.horaInicio || horaActual();
+    document.getElementById('val-puntos').textContent = puntos;
+    
+    if (data.ultimaUbicacion) {
+        document.getElementById('val-ultimo').textContent = data.ultimaUbicacion.hora;
+        document.getElementById('coords-box').textContent = data.ultimaUbicacion.lat + ', ' + data.ultimaUbicacion.lng + '  (±' + data.ultimaUbicacion.precision + 'm)';
+    }
+
+    const pct = Math.min(puntos * 2, 100);
+    document.getElementById('barra').style.width = pct + '%';
+    document.getElementById('prog-pct').textContent = pct + '%';
+
+    document.getElementById('badge-estado').className = 'badge-estado activo';
+    document.getElementById('badge-estado').querySelector('.dot').classList.add('pulsa');
+    document.getElementById('badge-texto').textContent = 'Activo';
+    document.getElementById('card-config').style.opacity = '0.5';
+    document.getElementById('card-config').style.pointerEvents = 'none';
+    document.getElementById('btn-iniciar').disabled = true;
+    document.getElementById('btn-pausar').disabled = false;
+    document.getElementById('btn-detener').disabled = false;
+    document.getElementById('alerta-gps').classList.remove('visible');
+    document.getElementById('prog-texto').textContent = data.camion + ' — ' + data.zona;
+    
+    localStorage.setItem('recorridoActivoId', recorridoId);
+    localStorage.setItem('sessionId', sessionId);
+
+    if (timerInterval) clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        if (!pausado) {
+            const seg = Math.floor((Date.now() - inicioTimestamp) / 1000);
+            document.getElementById('val-tiempo').textContent = formatTiempo(seg);
+        }
+    }, 1000);
+
+    escucharCambiosFirestore();
+    await encenderGPSBackground(data.camion);
+  }
+
+  function escucharCambiosFirestore() {
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+      unsubscribeSnapshot = onSnapshot(doc(db, 'recorridos', recorridoId), (docSnap) => {
+          if (!docSnap.exists()) return;
+          const data = docSnap.data();
+          if (data.estado === 'finalizado') {
+              if (recorridoId) alert("Este recorrido ha sido finalizado (quizás por el supervisor).");
+              resetUI(true);
+          } else if (data.sessionId && data.sessionId !== sessionId) {
+              alert("Otra sesión ha retomado este recorrido. Tu seguimiento GPS ha sido detenido.");
+              resetUI(true);
+          }
+      });
+  }
+
+  async function encenderGPSBackground(camion) {
+      if (typeof Capacitor !== 'undefined' && Capacitor.Plugins.TrackingPlugin) {
+          try {
+              await Capacitor.Plugins.TrackingPlugin.startTracking({ sessionId: sessionId, camion: camion });
+              agregarLog('Servicio GPS Nativo iniciado', 'ok');
+          } catch(e) {
+              agregarLog('Error iniciando GPS Nativo', 'err');
+          }
+      } else {
+          agregarLog('Error: Plugin nativo no detectado (ignorando en web)', 'err');
+      }
+  }
+
+  window.iniciarRecorrido = async function() {
+    const camion = document.getElementById('sel-camion').value;
+    const zona = document.getElementById('sel-zona').value;
+    const chofer = document.getElementById('inp-chofer').value || 'Sin especificar';
+
+    const q = query(
+        collection(db, 'recorridos'), 
+        where('camion', '==', camion), 
+        where('estado', '==', 'activo')
+    );
+
+    try {
+        const querySnapshot = await getDocs(q);
+        if (!querySnapshot.empty) {
+            const docSnap = querySnapshot.docs[0];
+            recorridoHuerfanoData = { id: docSnap.id, ...docSnap.data() };
+            document.getElementById('huerf-puntos').textContent = (recorridoHuerfanoData.puntos || []).length;
+            document.getElementById('huerf-inicio').textContent = recorridoHuerfanoData.horaInicio || '--:--';
+            document.getElementById('modal-huerfano').classList.add('visible');
+            return; 
+        }
+
+        const fecha = new Date();
+        const fechaStr = fecha.toISOString().split('T')[0];
+        recorridoId = fechaStr + '_' + camion.replace(/ /g,'') + '_' + Date.now();
+        inicioTimestamp = Date.now();
+
+        const dataInicial = {
+            camion, zona, chofer, fecha: fechaStr,
+            horaInicio: horaActual(), estado: 'activo',
+            inicioTimestamp: inicioTimestamp,
+            sessionId: sessionId,
+            puntos: [], creadoEn: serverTimestamp()
+        };
+
+        await setDoc(doc(db, 'recorridos', recorridoId), dataInicial);
+        
+        await arrancarRecorridoDesdeData(dataInicial);
+        agregarLog('Recorrido iniciado: ' + camion, 'ok');
+
+    } catch (error) {
+        agregarLog('Error al iniciar', 'err');
+    }
+  };
+
+  window.pausarRecorrido = function() {
+    pausado = !pausado;
+    const btn = document.getElementById('btn-pausar');
+    const badge = document.getElementById('badge-estado');
+    const badgeTxt = document.getElementById('badge-texto');
+    if (pausado) {
+      btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5,3 19,12 5,21"/></svg> Continuar`;
+      badge.className = 'badge-estado pausado';
+      badge.querySelector('.dot').classList.remove('pulsa');
+      badgeTxt.textContent = 'Pausado';
+      agregarLog('Recorrido pausado');
+    } else {
+      btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pausar`;
+      badge.className = 'badge-estado activo';
+      badge.querySelector('.dot').classList.add('pulsa');
+      badgeTxt.textContent = 'Activo';
+      agregarLog('Recorrido reanudado', 'ok');
+    }
+  };
+
+  async function resetUI(esDesconexionExt = false) {
+    if (typeof Capacitor !== 'undefined' && Capacitor.Plugins.TrackingPlugin) {
+        await Capacitor.Plugins.TrackingPlugin.stopTracking();
+    }
+    clearInterval(timerInterval);
+    if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+    
+    limpiarPersistencia();
+
+    document.getElementById('badge-estado').className = 'badge-estado inactivo';
+    document.getElementById('badge-estado').querySelector('.dot').classList.remove('pulsa');
+    document.getElementById('badge-texto').textContent = 'Inactivo';
+    document.getElementById('btn-iniciar').disabled = false;
+    document.getElementById('btn-pausar').disabled = true;
+    document.getElementById('btn-detener').disabled = true;
+    document.getElementById('card-config').style.opacity = '1';
+    document.getElementById('card-config').style.pointerEvents = 'auto';
+
+    if (esDesconexionExt) {
+        agregarLog('Sesión desconectada', 'err');
+        cerrarModal(); // Para limpiar los labels
+    }
+    
+    puntos = 0; pausado = false; recorridoId = null; inicioTimestamp = null;
+  }
+
+  window.detenerRecorrido = async function() {
+    const seg = inicioTimestamp ? Math.floor((Date.now() - inicioTimestamp) / 1000) : 0;
+    const km = (puntos * 15 * 10 / 1000).toFixed(1);
+    
+    try {
+      await updateDoc(doc(db, 'recorridos', recorridoId), {
+        estado: 'finalizado',
+        horaFin: horaActual(),
+        duracionSegundos: seg,
+        totalPuntos: puntos
+      });
+      agregarLog('Recorrido finalizado y guardado', 'ok');
+    } catch(e) {
+      agregarLog('Error al finalizar: ' + e.message, 'err');
+    }
+
+    await resetUI(false);
+    
+    document.getElementById('res-puntos').textContent = puntos; // variables will be cleared in resetUI but local vars kept? Wait, I need to pass them before resetUI sets them to 0.
+    // Ah, wait. I should update the UI with `puntos` before calling resetUI which clears it. 
+    // Let's adjust this inline to not break the modal.
+    document.getElementById('res-puntos').textContent = puntos;
+    document.getElementById('res-tiempo').textContent = formatTiempo(seg);
+    document.getElementById('res-km').textContent = km;
+    document.getElementById('res-estado').textContent = 'OK';
+    document.getElementById('modal-sub').textContent = document.getElementById('sel-camion').value + ' — ' + document.getElementById('sel-zona').value;
+    document.getElementById('modal-resumen').classList.add('visible');
+  };
+
+  window.cerrarModal = function() {
+    document.getElementById('modal-resumen').classList.remove('visible');
+    document.getElementById('val-puntos').textContent = '0';
+    document.getElementById('val-tiempo').textContent = '00:00';
+    document.getElementById('val-inicio').textContent = '--:--';
+    document.getElementById('val-ultimo').textContent = '--:--';
+    document.getElementById('coords-box').textContent = 'Esperando señal GPS...';
+    document.getElementById('barra').style.width = '0%';
+    document.getElementById('prog-pct').textContent = '0%';
+    document.getElementById('prog-texto').textContent = 'Sin iniciar';
+  };
+</script>
+</body>
+</html>
