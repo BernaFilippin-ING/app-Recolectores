@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const ROOT = process.cwd();
+
+function sha256(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+function listFilesRecursive(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listFilesRecursive(full));
+    } else {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+test('www/index.html y www/supervisor_1.html no usan variables CSS indefinidas ni logs de debug', () => {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'www/index.html'), 'utf8');
+  const supHtml = fs.readFileSync(path.join(ROOT, 'www/supervisor_1.html'), 'utf8');
+
+  assert.equal(indexHtml.includes('var(--acento)'), false, 'index.html no debe usar var(--acento)');
+  assert.equal(supHtml.includes('--fondo:'), true, 'supervisor_1.html debe definir --fondo en :root');
+  assert.equal(supHtml.includes('[CAL DEBUG]'), false, 'supervisor_1.html no debe contener [CAL DEBUG]');
+  assert.equal(supHtml.includes('[LOAD DEBUG]'), false, 'supervisor_1.html no debe contener [LOAD DEBUG]');
+});
+
+test('manifest.json y sw.js referencian únicamente archivos existentes en www/', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'www/manifest.json'), 'utf8'));
+  for (const icon of manifest.icons) {
+    const iconPath = path.join(ROOT, 'www', icon.src);
+    assert.equal(fs.existsSync(iconPath), true, `Falta icono de manifest: ${icon.src}`);
+    assert.ok(fs.statSync(iconPath).size > 100, `Icono vacío o inválido: ${icon.src}`);
+  }
+
+  const sw = fs.readFileSync(path.join(ROOT, 'www/sw.js'), 'utf8');
+  const cacheMatches = [...sw.matchAll(/'(\.\/[^']+)'/g)].map((m) => m[1]);
+  assert.ok(cacheMatches.length >= 4, 'sw.js debe precachear los archivos principales');
+  for (const rel of cacheMatches) {
+    const target = path.join(ROOT, 'www', rel);
+    assert.equal(fs.existsSync(target), true, `Falta archivo precacheado por sw.js: ${rel}`);
+  }
+});
+
+test('assets públicos de Capacitor están sincronizados byte a byte con www/', () => {
+  const wwwDir = path.join(ROOT, 'www');
+  const capPublicDir = path.join(ROOT, 'android/app/src/main/assets/public');
+  const wwwFiles = listFilesRecursive(wwwDir);
+
+  for (const src of wwwFiles) {
+    const rel = path.relative(wwwDir, src);
+    const dst = path.join(capPublicDir, rel);
+    assert.equal(fs.existsSync(dst), true, `Falta archivo sincronizado en Capacitor: ${rel}`);
+    assert.equal(sha256(src), sha256(dst), `Archivo desincronizado en Capacitor: ${rel}`);
+  }
+});
+
+test('firebase.json y firestore.rules están configurados correctamente', () => {
+  const firebaseCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8'));
+  assert.equal(firebaseCfg.firestore?.rules, 'firestore.rules');
+  assert.equal(firebaseCfg.emulators?.firestore?.port, 8080);
+
+  const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+  assert.equal(rules.includes('match /live_status/{vehiculoId}'), true);
+  assert.equal(rules.includes('match /rutas_historial/{vehiculoId}/{fecha}/{ts}'), true);
+  assert.equal(rules.includes('match /recorridos/{recorridoId}'), true);
+});

@@ -483,9 +483,20 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { 
-    getFirestore, doc, setDoc, updateDoc, serverTimestamp,
-    collection, query, where, getDocs, getDoc, onSnapshot, connectFirestoreEmulator
+    getFirestore, doc, setDoc, updateDoc, serverTimestamp, writeBatch,
+    collection, query, where, orderBy, getDocs, getDoc, onSnapshot, connectFirestoreEmulator
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  import {
+    normalizarVehiculoId,
+    fechaLocalISO,
+    horaLocalHHMM,
+    formatTiempo,
+    calcularDistanciaTotalKm,
+    calcularTiempoActivoSegundos,
+    resolverConfigEmulador,
+    debeGuardarPunto,
+    ordenarPuntosPorTimestamp
+  } from "./js/tracker-utils.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyA3M4jk_gWl80s7q8QseZ_co_mSm-WrmmU",
@@ -498,57 +509,196 @@
 
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
-  
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-      connectFirestoreEmulator(db, 'localhost', 8080);
-  } else {
-      connectFirestoreEmulator(db, '10.0.2.2', 8080);
+
+  const isNativePlatform = typeof Capacitor !== 'undefined' && typeof Capacitor.isNativePlatform === 'function' && Capacitor.isNativePlatform();
+  const emuConfig = resolverConfigEmulador({
+    hostname: location.hostname,
+    protocol: location.protocol,
+    search: location.search,
+    isNative: isNativePlatform,
+    storageFlag: localStorage.getItem('useFirestoreEmulator')
+  });
+
+  if (emuConfig.useEmulator) {
+    connectFirestoreEmulator(db, emuConfig.host, emuConfig.port);
   }
 
+  const FIRESTORE_BASE_URL = emuConfig.useEmulator
+    ? `http://${emuConfig.host}:${emuConfig.port}`
+    : 'https://firestore.googleapis.com';
+
+  const OFFLINE_QUEUE_KEY = 'offline_gps_queue_v1';
+  const BATCH_SIZE = 50;
+
   let recorridoId = null;
+  let recorridoFecha = null;
+  let vehiculoActualId = null;
   let watcherId = null;
+  let nativeLocListener = null;
   let timerInterval = null;
   let unsubscribeSnapshot = null;
   let pausado = false;
+  let finalizandoLocalmente = false;
   let inicioTimestamp = null;
+  let tiempoPausadoMs = 0;
+  let pausaInicioTimestamp = null;
   let sessionId = Math.random().toString(36).substring(2, 10);
   let recorridoHuerfanoData = null;
+  let ultimoPuntoWeb = null;
+  let puntosCapturadosLocales = [];
+  let retryTimeoutId = null;
+  let retryAttempt = 0;
+  let syncingWebQueue = false;
 
   function horaActual() {
-    const d = new Date();
-    return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
+    return horaLocalHHMM(new Date());
   }
 
   function agregarLog(msg, tipo='') {
     const log = document.getElementById('log-box');
     const item = document.createElement('div');
     item.className = 'log-item ' + tipo;
-    item.innerHTML = `<span class="log-hora">${horaActual()}</span><span class="log-msg">${msg}</span>`;
+    const horaSpan = document.createElement('span');
+    horaSpan.className = 'log-hora';
+    horaSpan.textContent = horaActual();
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'log-msg';
+    msgSpan.textContent = msg;
+    item.appendChild(horaSpan);
+    item.appendChild(msgSpan);
     log.insertBefore(item, log.firstChild);
-  }
-
-  function formatTiempo(s) {
-    if (isNaN(s) || s < 0) s = 0;
-    const m = Math.floor(s / 60).toString().padStart(2,'0');
-    const seg = (s % 60).toString().padStart(2,'0');
-    return m + ':' + seg;
   }
 
   function limpiarPersistencia() {
     localStorage.removeItem('recorridoActivoId');
     localStorage.removeItem('sessionId');
+    localStorage.removeItem('tiempoPausadoMs');
+    localStorage.removeItem('pausaInicioTimestamp');
+  }
+
+  function leerColaOffline() {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function guardarColaOffline(queue) {
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    } catch (e) {
+      agregarLog('Error guardando caché local GPS', 'err');
+    }
+  }
+
+  function encolarPuntoWeb(punto) {
+    const queue = leerColaOffline();
+    queue.push(punto);
+    guardarColaOffline(ordenarPuntosPorTimestamp(queue));
+  }
+
+  async function sincronizarColaWeb() {
+    if (syncingWebQueue) return;
+    const queue = ordenarPuntosPorTimestamp(leerColaOffline());
+    if (queue.length === 0) return;
+
+    syncingWebQueue = true;
+    try {
+      while (true) {
+        const current = ordenarPuntosPorTimestamp(leerColaOffline());
+        if (current.length === 0) break;
+
+        const batchSlice = current.slice(0, BATCH_SIZE);
+        const batch = writeBatch(db);
+        const latestVehicle = {};
+        const latestRecorrido = {};
+
+        for (const p of batchSlice) {
+          const puntoRef = doc(db, 'rutas_historial', p.vehiculoId, p.fecha, String(p.ts));
+          batch.set(puntoRef, p);
+          latestVehicle[p.vehiculoId] = p;
+          if (p.recorridoId) {
+            latestRecorrido[p.recorridoId] = p;
+          }
+        }
+
+        for (const [vid, p] of Object.entries(latestVehicle)) {
+          batch.set(doc(db, 'live_status', vid), {
+            lat: p.lat,
+            lng: p.lng,
+            accuracy: p.accuracy,
+            speed: p.speed || 0,
+            hora: p.hora,
+            ts: p.ts,
+            camion: p.camion,
+            vehiculoId: vid,
+            recorridoId: p.recorridoId,
+            sessionId: p.sessionId,
+            fecha: p.fecha
+          }, { merge: true });
+        }
+
+        for (const [recId, p] of Object.entries(latestRecorrido)) {
+          batch.set(doc(db, 'recorridos', recId), {
+            ultimaUbicacion: {
+              lat: p.lat,
+              lng: p.lng,
+              precision: p.accuracy,
+              speed: p.speed || 0,
+              hora: p.hora,
+              ts: p.ts
+            }
+          }, { merge: true });
+        }
+
+        await batch.commit();
+        const remaining = current.slice(batchSlice.length);
+        guardarColaOffline(remaining);
+        retryAttempt = 0;
+      }
+    } catch (e) {
+      retryAttempt++;
+      const delayMs = Math.min(60000, 2000 * Math.pow(2, retryAttempt - 1));
+      if (retryTimeoutId) clearTimeout(retryTimeoutId);
+      retryTimeoutId = setTimeout(() => {
+        sincronizarColaWeb();
+      }, delayMs);
+    } finally {
+      syncingWebQueue = false;
+    }
+  }
+
+  window.addEventListener('online', () => {
+    sincronizarColaWeb();
+    if (typeof Capacitor !== 'undefined' && Capacitor.Plugins?.TrackingPlugin?.syncNow) {
+      Capacitor.Plugins.TrackingPlugin.syncNow().catch(() => {});
+    }
+  });
+
+  function actualizarCoordsUI(lat, lng, precision) {
+    const latStr = typeof lat === 'number' ? lat.toFixed(6) : lat;
+    const lngStr = typeof lng === 'number' ? lng.toFixed(6) : lng;
+    const precStr = precision !== undefined && precision !== null ? `  (±${Math.round(precision)}m)` : '';
+    document.getElementById('coords-box').textContent = `${latStr}, ${lngStr}${precStr}`;
   }
 
   window.addEventListener('DOMContentLoaded', async () => {
+    sincronizarColaWeb();
     const savedId = localStorage.getItem('recorridoActivoId');
     const savedSession = localStorage.getItem('sessionId');
     if (savedId) {
       try {
         const docRef = doc(db, 'recorridos', savedId);
         const docSnap = await getDoc(docRef);
-        if (docSnap.exists() && docSnap.data().estado === 'activo') {
+        if (docSnap.exists() && (docSnap.data().estado === 'activo' || docSnap.data().estado === 'pausado')) {
           recorridoId = savedId;
-          sessionId = savedSession || sessionId; 
+          sessionId = savedSession || sessionId;
+          tiempoPausadoMs = Number(localStorage.getItem('tiempoPausadoMs') || '0');
+          const savedPauseStart = localStorage.getItem('pausaInicioTimestamp');
+          pausaInicioTimestamp = savedPauseStart ? Number(savedPauseStart) : null;
           const data = docSnap.data();
           await arrancarRecorridoDesdeData(data);
           agregarLog('Sesión anterior recuperada', 'ok');
@@ -565,9 +715,19 @@
       if(!recorridoHuerfanoData) return;
       document.getElementById('modal-huerfano').classList.remove('visible');
       recorridoId = recorridoHuerfanoData.id;
-      sessionId = Math.random().toString(36).substring(2, 10); // Nueva sesión para quitarle el control al otro
+      sessionId = Math.random().toString(36).substring(2, 10);
+      tiempoPausadoMs = 0;
+      pausaInicioTimestamp = null;
       try {
-          await updateDoc(doc(db, 'recorridos', recorridoId), { sessionId: sessionId });
+          const vid = recorridoHuerfanoData.vehiculoId || normalizarVehiculoId(recorridoHuerfanoData.camion);
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'recorridos', recorridoId), { sessionId: sessionId });
+          batch.set(doc(db, 'live_status', vid), {
+            sessionId: sessionId,
+            recorridoId: recorridoId,
+            estado: recorridoHuerfanoData.estado || 'activo'
+          }, { merge: true });
+          await batch.commit();
           await arrancarRecorridoDesdeData(recorridoHuerfanoData);
       } catch (e) {
           agregarLog('Error retomando: ' + e.message, 'err');
@@ -578,11 +738,19 @@
       if(!recorridoHuerfanoData) return;
       document.getElementById('modal-huerfano').classList.remove('visible');
       try {
-          await updateDoc(doc(db, 'recorridos', recorridoHuerfanoData.id), {
+          const vid = recorridoHuerfanoData.vehiculoId || normalizarVehiculoId(recorridoHuerfanoData.camion);
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'recorridos', recorridoHuerfanoData.id), {
               estado: 'finalizado',
               horaFin: horaActual(),
               nota: 'Cerrado forzosamente por nuevo turno'
           });
+          batch.set(doc(db, 'live_status', vid), {
+              estado: 'finalizado',
+              horaFin: horaActual(),
+              recorridoId: recorridoHuerfanoData.id
+          }, { merge: true });
+          await batch.commit();
           agregarLog('Recorrido anterior finalizado', 'ok');
       } catch (e) {
           agregarLog('Error finalizando antiguo: ' + e.message, 'err');
@@ -591,48 +759,85 @@
 
   async function arrancarRecorridoDesdeData(data) {
     inicioTimestamp = data.inicioTimestamp || Date.now();
-    pausado = false;
-    
+    recorridoFecha = data.fecha || fechaLocalISO();
+    vehiculoActualId = data.vehiculoId || normalizarVehiculoId(data.camion);
+    pausado = data.estado === 'pausado';
+    finalizandoLocalmente = false;
+    puntosCapturadosLocales = [];
+    ultimoPuntoWeb = data.ultimaUbicacion || null;
+
     document.getElementById('sel-camion').value = data.camion;
     document.getElementById('sel-zona').value = data.zona;
     if(data.chofer && data.chofer !== 'Sin especificar') document.getElementById('inp-chofer').value = data.chofer;
 
-    document.getElementById('val-estado-gps').textContent = 'Rastreo Activo';
-    document.getElementById('val-estado-gps').style.color = 'var(--acento)';
-    
-    if (data.ultimaUbicacion) {
-        document.getElementById('coords-box').textContent = data.ultimaUbicacion.lat + ', ' + data.ultimaUbicacion.lng + '  (±' + data.ultimaUbicacion.precision + 'm)';
+    if (pausado) {
+      if (!pausaInicioTimestamp) pausaInicioTimestamp = Date.now();
+      aplicarUIPausado();
+    } else {
+      pausaInicioTimestamp = null;
+      aplicarUIActivo();
     }
 
-    document.getElementById('badge-estado').className = 'badge-estado activo';
-    document.getElementById('badge-estado').querySelector('.dot').classList.add('pulsa');
-    document.getElementById('badge-texto').textContent = 'Activo';
+    if (data.ultimaUbicacion) {
+      actualizarCoordsUI(data.ultimaUbicacion.lat, data.ultimaUbicacion.lng, data.ultimaUbicacion.precision);
+    }
+
     document.getElementById('card-config').style.opacity = '0.5';
     document.getElementById('card-config').style.pointerEvents = 'none';
     document.getElementById('btn-iniciar').disabled = true;
     document.getElementById('btn-pausar').disabled = false;
     document.getElementById('btn-detener').disabled = false;
     document.getElementById('alerta-gps').classList.remove('visible');
-    
+
     localStorage.setItem('recorridoActivoId', recorridoId);
     localStorage.setItem('sessionId', sessionId);
 
+    const actualizarCronometro = () => {
+      const seg = calcularTiempoActivoSegundos({
+        inicioTimestamp,
+        tiempoPausadoMs,
+        pausaInicioTimestamp
+      });
+      document.getElementById('val-tiempo').textContent = formatTiempo(seg);
+    };
+    actualizarCronometro();
+
     if (timerInterval) clearInterval(timerInterval);
-    timerInterval = setInterval(() => {
-        if (!pausado) {
-            const seg = Math.floor((Date.now() - inicioTimestamp) / 1000);
-            document.getElementById('val-tiempo').textContent = formatTiempo(seg);
-        }
-    }, 1000);
+    timerInterval = setInterval(actualizarCronometro, 1000);
 
     escucharCambiosFirestore();
     await encenderGPSBackground(data.camion);
+    if (pausado && typeof Capacitor !== 'undefined' && Capacitor.Plugins?.TrackingPlugin?.pauseTracking) {
+      await Capacitor.Plugins.TrackingPlugin.pauseTracking().catch(() => {});
+    }
+  }
+
+  function aplicarUIActivo() {
+    const btn = document.getElementById('btn-pausar');
+    const badge = document.getElementById('badge-estado');
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pausar`;
+    badge.className = 'badge-estado activo';
+    badge.querySelector('.dot').classList.add('pulsa');
+    document.getElementById('badge-texto').textContent = 'Activo';
+    document.getElementById('val-estado-gps').textContent = 'Rastreo Activo';
+    document.getElementById('val-estado-gps').style.color = 'var(--verde)';
+  }
+
+  function aplicarUIPausado() {
+    const btn = document.getElementById('btn-pausar');
+    const badge = document.getElementById('badge-estado');
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5,3 19,12 5,21"/></svg> Continuar`;
+    badge.className = 'badge-estado pausado';
+    badge.querySelector('.dot').classList.remove('pulsa');
+    document.getElementById('badge-texto').textContent = 'Pausado';
+    document.getElementById('val-estado-gps').textContent = 'Pausado';
+    document.getElementById('val-estado-gps').style.color = 'var(--amarillo)';
   }
 
   function escucharCambiosFirestore() {
       if (unsubscribeSnapshot) unsubscribeSnapshot();
       unsubscribeSnapshot = onSnapshot(doc(db, 'recorridos', recorridoId), (docSnap) => {
-          if (!docSnap.exists()) return;
+          if (!docSnap.exists() || finalizandoLocalmente) return;
           const data = docSnap.data();
           if (data.estado === 'finalizado') {
               if (recorridoId) alert("Este recorrido ha sido finalizado (quizás por el supervisor).");
@@ -645,22 +850,111 @@
   }
 
   async function encenderGPSBackground(camion) {
-      if (typeof Capacitor !== 'undefined' && Capacitor.Plugins.TrackingPlugin) {
+      const plugin = typeof Capacitor !== 'undefined' ? Capacitor.Plugins?.TrackingPlugin : null;
+      if (plugin) {
           try {
-              await Capacitor.Plugins.TrackingPlugin.startTracking({ sessionId: sessionId, camion: camion });
+              if (plugin.requestTrackingPermissions) {
+                const perms = await plugin.requestTrackingPermissions();
+                if (!perms.fineLocation) {
+                  document.getElementById('alerta-gps').classList.add('visible');
+                  agregarLog('Permiso de ubicación denegado', 'err');
+                  return;
+                }
+                if (!perms.backgroundLocation) {
+                  agregarLog('Permiso en segundo plano limitado (recomendado "Permitir siempre")', 'err');
+                }
+              }
+
+              if (nativeLocListener) {
+                await nativeLocListener.remove().catch(() => {});
+                nativeLocListener = null;
+              }
+              if (plugin.addListener) {
+                nativeLocListener = await plugin.addListener('locationUpdate', (loc) => {
+                  actualizarCoordsUI(loc.lat, loc.lng, loc.precision);
+                  puntosCapturadosLocales.push({ lat: loc.lat, lng: loc.lng, ts: loc.ts });
+                });
+              }
+
+              await plugin.startTracking({
+                recorridoId: recorridoId,
+                sessionId: sessionId,
+                camion: camion,
+                fecha: recorridoFecha || fechaLocalISO(),
+                firestoreBaseUrl: FIRESTORE_BASE_URL
+              });
               agregarLog('Servicio GPS Nativo iniciado', 'ok');
           } catch(e) {
-              agregarLog('Error iniciando GPS Nativo', 'err');
+              document.getElementById('alerta-gps').classList.add('visible');
+              agregarLog('Error iniciando GPS Nativo: ' + (e.message || e), 'err');
           }
       } else {
-          agregarLog('Error: Plugin nativo no detectado (ignorando en web)', 'err');
+          iniciarGPSWebFallback(camion);
       }
+  }
+
+  function iniciarGPSWebFallback(camion) {
+      if (!navigator.geolocation) {
+          document.getElementById('alerta-gps').classList.add('visible');
+          agregarLog('Geolocalización no disponible en este navegador', 'err');
+          return;
+      }
+      if (watcherId !== null) {
+          navigator.geolocation.clearWatch(watcherId);
+      }
+      watcherId = navigator.geolocation.watchPosition(
+          (pos) => {
+              document.getElementById('alerta-gps').classList.remove('visible');
+              if (pausado || !recorridoId) return;
+
+              const lat = pos.coords.latitude;
+              const lng = pos.coords.longitude;
+              const accuracy = Math.round(pos.coords.accuracy || 0);
+              const speed = typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed) ? pos.coords.speed : 0;
+              const ts = pos.timestamp || Date.now();
+              const nuevo = { lat, lng, accuracy, speed, ts };
+
+              actualizarCoordsUI(lat, lng, accuracy);
+
+              if (!debeGuardarPunto(ultimoPuntoWeb, nuevo, 5)) {
+                  return;
+              }
+              ultimoPuntoWeb = nuevo;
+              puntosCapturadosLocales.push(nuevo);
+
+              const fecha = recorridoFecha || fechaLocalISO();
+              const vehiculoId = vehiculoActualId || normalizarVehiculoId(camion);
+
+              encolarPuntoWeb({
+                  lat,
+                  lng,
+                  accuracy,
+                  precision: accuracy,
+                  speed,
+                  hora: horaLocalHHMM(new Date(ts)),
+                  ts,
+                  recorridoId,
+                  sessionId,
+                  camion,
+                  vehiculoId,
+                  fecha
+              });
+              sincronizarColaWeb();
+          },
+          (err) => {
+              document.getElementById('alerta-gps').classList.add('visible');
+              agregarLog('Error GPS Web: ' + err.message, 'err');
+          },
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+      agregarLog('GPS Web activo (modo navegador)', 'ok');
   }
 
   window.iniciarRecorrido = async function() {
     const camion = document.getElementById('sel-camion').value;
     const zona = document.getElementById('sel-zona').value;
     const chofer = document.getElementById('inp-chofer').value || 'Sin especificar';
+    const vehiculoId = normalizarVehiculoId(camion);
 
     const q = query(
         collection(db, 'recorridos'), 
@@ -673,62 +967,111 @@
         if (!querySnapshot.empty) {
             const docSnap = querySnapshot.docs[0];
             recorridoHuerfanoData = { id: docSnap.id, ...docSnap.data() };
-            document.getElementById('huerf-puntos').textContent = (recorridoHuerfanoData.puntos || []).length;
+            document.getElementById('huerf-puntos').textContent = recorridoHuerfanoData.totalPuntos || (recorridoHuerfanoData.puntos || []).length;
             document.getElementById('huerf-inicio').textContent = recorridoHuerfanoData.horaInicio || '--:--';
             document.getElementById('modal-huerfano').classList.add('visible');
             return; 
         }
 
         const fecha = new Date();
-        const fechaStr = fecha.toISOString().split('T')[0];
+        const fechaStr = fechaLocalISO(fecha);
         recorridoId = fechaStr + '_' + camion.replace(/ /g,'') + '_' + Date.now();
+        recorridoFecha = fechaStr;
+        vehiculoActualId = vehiculoId;
         inicioTimestamp = Date.now();
+        tiempoPausadoMs = 0;
+        pausaInicioTimestamp = null;
 
         const dataInicial = {
-            camion, zona, chofer, fecha: fechaStr,
-            horaInicio: horaActual(), estado: 'activo',
+            camion,
+            vehiculoId,
+            zona,
+            chofer,
+            fecha: fechaStr,
+            horaInicio: horaActual(),
+            estado: 'activo',
             inicioTimestamp: inicioTimestamp,
             sessionId: sessionId,
-            puntos: [], creadoEn: serverTimestamp()
+            totalPuntos: 0,
+            distanciaKm: 0,
+            creadoEn: serverTimestamp()
         };
 
-        await setDoc(doc(db, 'recorridos', recorridoId), dataInicial);
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'recorridos', recorridoId), dataInicial);
+        batch.set(doc(db, 'live_status', vehiculoId), {
+            camion,
+            vehiculoId,
+            zona,
+            chofer,
+            fecha: fechaStr,
+            horaInicio: dataInicial.horaInicio,
+            estado: 'activo',
+            recorridoId,
+            sessionId,
+            ts: inicioTimestamp
+        }, { merge: true });
+        await batch.commit();
         
         await arrancarRecorridoDesdeData(dataInicial);
         agregarLog('Recorrido iniciado: ' + camion, 'ok');
 
     } catch (error) {
-        agregarLog('Error al iniciar', 'err');
+        agregarLog('Error al iniciar: ' + (error.message || ''), 'err');
     }
   };
 
-  window.pausarRecorrido = function() {
+  window.pausarRecorrido = async function() {
+    if (!recorridoId) return;
     pausado = !pausado;
-    const btn = document.getElementById('btn-pausar');
-    const badge = document.getElementById('badge-estado');
-    const badgeTxt = document.getElementById('badge-texto');
+    const plugin = typeof Capacitor !== 'undefined' ? Capacitor.Plugins?.TrackingPlugin : null;
+
     if (pausado) {
-      btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5,3 19,12 5,21"/></svg> Continuar`;
-      badge.className = 'badge-estado pausado';
-      badge.querySelector('.dot').classList.remove('pulsa');
-      badgeTxt.textContent = 'Pausado';
-      document.getElementById('val-estado-gps').textContent = 'Pausado';
-      document.getElementById('val-estado-gps').style.color = '#eab308';
+      pausaInicioTimestamp = Date.now();
+      localStorage.setItem('pausaInicioTimestamp', String(pausaInicioTimestamp));
+      aplicarUIPausado();
+      if (plugin?.pauseTracking) {
+        await plugin.pauseTracking().catch(() => {});
+      }
       agregarLog('Recorrido pausado');
     } else {
-      btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pausar`;
-      badge.className = 'badge-estado activo';
-      badge.querySelector('.dot').classList.add('pulsa');
-      badgeTxt.textContent = 'Activo';
-      document.getElementById('val-estado-gps').textContent = 'Rastreo Activo';
-      document.getElementById('val-estado-gps').style.color = 'var(--acento)';
+      if (pausaInicioTimestamp) {
+        tiempoPausadoMs += Math.max(0, Date.now() - pausaInicioTimestamp);
+        pausaInicioTimestamp = null;
+        localStorage.setItem('tiempoPausadoMs', String(tiempoPausadoMs));
+        localStorage.removeItem('pausaInicioTimestamp');
+      }
+      aplicarUIActivo();
+      if (plugin?.resumeTracking) {
+        await plugin.resumeTracking().catch(() => {});
+      }
       agregarLog('Recorrido reanudado', 'ok');
+    }
+
+    const nuevoEstado = pausado ? 'pausado' : 'activo';
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'recorridos', recorridoId), { estado: nuevoEstado });
+      if (vehiculoActualId) {
+        batch.set(doc(db, 'live_status', vehiculoActualId), { estado: nuevoEstado }, { merge: true });
+      }
+      await batch.commit();
+    } catch (e) {
+      agregarLog('No se pudo actualizar estado de pausa en la nube', 'err');
     }
   };
 
   async function resetUI(esDesconexionExt = false) {
-    if (typeof Capacitor !== 'undefined' && Capacitor.Plugins.TrackingPlugin) {
-        await Capacitor.Plugins.TrackingPlugin.stopTracking();
+    if (typeof Capacitor !== 'undefined' && Capacitor.Plugins?.TrackingPlugin) {
+        await Capacitor.Plugins.TrackingPlugin.stopTracking().catch(() => {});
+    }
+    if (nativeLocListener) {
+        await nativeLocListener.remove().catch(() => {});
+        nativeLocListener = null;
+    }
+    if (watcherId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watcherId);
+        watcherId = null;
     }
     clearInterval(timerInterval);
     if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
@@ -740,27 +1083,81 @@
     document.getElementById('badge-texto').textContent = 'Inactivo';
     document.getElementById('btn-iniciar').disabled = false;
     document.getElementById('btn-pausar').disabled = true;
+    document.getElementById('btn-pausar').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pausar`;
     document.getElementById('btn-detener').disabled = true;
     document.getElementById('card-config').style.opacity = '1';
     document.getElementById('card-config').style.pointerEvents = 'auto';
 
     if (esDesconexionExt) {
         agregarLog('Sesión desconectada', 'err');
-        cerrarModal(); // Para limpiar los labels
+        cerrarModal();
     }
     
-    pausado = false; recorridoId = null; inicioTimestamp = null;
+    pausado = false;
+    finalizandoLocalmente = false;
+    recorridoId = null;
+    recorridoFecha = null;
+    vehiculoActualId = null;
+    inicioTimestamp = null;
+    tiempoPausadoMs = 0;
+    pausaInicioTimestamp = null;
+    ultimoPuntoWeb = null;
   }
 
   window.detenerRecorrido = async function() {
-    const seg = inicioTimestamp ? Math.floor((Date.now() - inicioTimestamp) / 1000) : 0;
-    
+    if (!recorridoId) return;
+    finalizandoLocalmente = true;
+    if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+
+    const recIdFinal = recorridoId;
+    const fechaFinal = recorridoFecha || fechaLocalISO();
+    const vidFinal = vehiculoActualId || normalizarVehiculoId(document.getElementById('sel-camion').value);
+    const seg = calcularTiempoActivoSegundos({
+      inicioTimestamp,
+      tiempoPausadoMs,
+      pausaInicioTimestamp
+    });
+
+    await sincronizarColaWeb();
+    if (typeof Capacitor !== 'undefined' && Capacitor.Plugins?.TrackingPlugin?.syncNow) {
+      await Capacitor.Plugins.TrackingPlugin.syncNow().catch(() => {});
+    }
+
+    let totalPuntos = puntosCapturadosLocales.length;
+    let distanciaKm = calcularDistanciaTotalKm(puntosCapturadosLocales);
+
     try {
-      await updateDoc(doc(db, 'recorridos', recorridoId), {
+      const qPts = query(
+        collection(db, 'rutas_historial', vidFinal, fechaFinal),
+        where('recorridoId', '==', recIdFinal),
+        orderBy('ts', 'asc')
+      );
+      const snapPts = await getDocs(qPts);
+      if (!snapPts.empty) {
+        const ptsFirestore = snapPts.docs.map(d => d.data());
+        totalPuntos = ptsFirestore.length;
+        distanciaKm = calcularDistanciaTotalKm(ptsFirestore);
+      }
+    } catch (e) {
+      // Si está sin conexión o sin índice compuesto, usa los puntos locales capturados
+    }
+
+    const horaFin = horaActual();
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'recorridos', recIdFinal), {
         estado: 'finalizado',
-        horaFin: horaActual(),
-        duracionSegundos: seg
+        horaFin,
+        duracionSegundos: seg,
+        totalPuntos,
+        distanciaKm
       });
+      batch.set(doc(db, 'live_status', vidFinal), {
+        estado: 'finalizado',
+        horaFin,
+        recorridoId: recIdFinal
+      }, { merge: true });
+      await batch.commit();
       agregarLog('Recorrido finalizado y guardado', 'ok');
     } catch(e) {
       agregarLog('Error al finalizar: ' + e.message, 'err');
@@ -768,9 +1165,9 @@
 
     await resetUI(false);
     
-    document.getElementById('res-puntos').textContent = 'Calculando...';
+    document.getElementById('res-puntos').textContent = String(totalPuntos);
     document.getElementById('res-tiempo').textContent = formatTiempo(seg);
-    document.getElementById('res-km').textContent = '--';
+    document.getElementById('res-km').textContent = String(distanciaKm);
     document.getElementById('res-estado').textContent = 'OK';
     document.getElementById('modal-sub').textContent = document.getElementById('sel-camion').value + ' — ' + document.getElementById('sel-zona').value;
     document.getElementById('modal-resumen').classList.add('visible');

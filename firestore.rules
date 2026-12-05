@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function validCoords(lat, lng) {
+      return lat is number && lng is number
+        && lat >= -90 && lat <= 90
+        && lng >= -180 && lng <= 180;
+    }
+
+    function validEstado(estado) {
+      return estado in ['activo', 'pausado', 'finalizado'];
+    }
+
+    match /live_status/{vehiculoId} {
+      allow read: if true;
+      allow create, update: if (!('lat' in request.resource.data) && !('lng' in request.resource.data)
+          || validCoords(request.resource.data.lat, request.resource.data.lng))
+        && (!('estado' in request.resource.data) || validEstado(request.resource.data.estado));
+      allow delete: if false;
+    }
+
+    match /rutas_historial/{vehiculoId}/{fecha}/{ts} {
+      allow read: if true;
+      allow create, update: if validCoords(request.resource.data.lat, request.resource.data.lng)
+        && request.resource.data.ts is int
+        && request.resource.data.ts > 0
+        && request.resource.data.camion is string
+        && request.resource.data.fecha is string;
+      allow delete: if false;
+    }
+
+    match /recorridos/{recorridoId} {
+      allow read: if true;
+      allow create, update: if (!('estado' in request.resource.data) || validEstado(request.resource.data.estado))
+        && (!('ultimaUbicacion' in request.resource.data)
+          || validCoords(request.resource.data.ultimaUbicacion.lat, request.resource.data.ultimaUbicacion.lng));
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

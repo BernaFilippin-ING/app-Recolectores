@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizarVehiculoId,
+  fechaLocalISO,
+  horaLocalHHMM,
+  formatTiempo,
+  calcularDistanciaMetros,
+  calcularDistanciaTotalKm,
+  calcularTiempoActivoSegundos,
+  escapeHtml,
+  resolverConfigEmulador,
+  debeGuardarPunto,
+  ordenarPuntosPorTimestamp
+} from '../www/js/tracker-utils.js';
+
+test('normalizarVehiculoId elimina acentos y normaliza espacios', () => {
+  assert.equal(normalizarVehiculoId('Camión 3'), 'camion_3');
+  assert.equal(normalizarVehiculoId('  Camión   Norte #12 '), 'camion_norte_12');
+  assert.equal(normalizarVehiculoId(''), 'vehiculo_desconocido');
+  assert.equal(normalizarVehiculoId(null), 'vehiculo_desconocido');
+});
+
+test('fechaLocalISO y horaLocalHHMM usan hora local y no UTC', () => {
+  const localLateNight = new Date(2026, 6, 15, 22, 45, 0); // 22:45 hora local
+  assert.equal(fechaLocalISO(localLateNight), '2026-07-15');
+  assert.equal(horaLocalHHMM(localLateNight), '22:45');
+});
+
+test('formatTiempo formatea segundos, maneja negativos y valores nulos', () => {
+  assert.equal(formatTiempo(null), '--:--');
+  assert.equal(formatTiempo(undefined), '--:--');
+  assert.equal(formatTiempo(Number.NaN), '--:--');
+  assert.equal(formatTiempo(-5), '00:00');
+  assert.equal(formatTiempo(65), '01:05');
+  assert.equal(formatTiempo(3661), '01:01:01');
+});
+
+test('calcularDistanciaMetros y calcularDistanciaTotalKm ordenan por ts y calculan Haversine', () => {
+  const p1 = { lat: -37.3217, lng: -59.1332, ts: 1000 };
+  const p2 = { lat: -37.3127, lng: -59.1332, ts: 2000 }; // ~1 km al norte
+  const distM = calcularDistanciaMetros(p1.lat, p1.lng, p2.lat, p2.lng);
+  assert.ok(distM > 990 && distM < 1010, `distancia esperada ~1000m, fue ${distM}`);
+
+  // Aunque vengan desordenados en el array, ordenar por ts da el mismo recorrido (~1 km)
+  const p3 = { lat: -37.3127, lng: -59.1219, ts: 3000 }; // ~1 km al este
+  const km = calcularDistanciaTotalKm([p3, p1, p2]);
+  assert.ok(km > 1.9 && km < 2.1, `km esperados ~2.0, fue ${km}`);
+  assert.equal(calcularDistanciaTotalKm([p1]), 0);
+});
+
+test('calcularTiempoActivoSegundos descuenta multiples pausas y pausa abierta', () => {
+  const inicio = 100000;
+  // Transcurrieron 60s, hubo 15s pausados antes y lleva 10s en pausa actual => 35s activos
+  const seg = calcularTiempoActivoSegundos({
+    inicioTimestamp: inicio,
+    tiempoPausadoMs: 15000,
+    pausaInicioTimestamp: inicio + 50000,
+    ahora: inicio + 60000
+  });
+  assert.equal(seg, 35);
+});
+
+test('escapeHtml neutraliza payloads XSS', () => {
+  assert.equal(
+    escapeHtml(`<img src=x onerror="alert('xss')"> & 'test'`),
+    '&lt;img src=x onerror=&quot;alert(&#39;xss&#39;)&quot;&gt; &amp; &#39;test&#39;'
+  );
+});
+
+test('resolverConfigEmulador nunca usa localhost emulator por defecto en Capacitor nativo', () => {
+  assert.deepEqual(
+    resolverConfigEmulador({ hostname: 'localhost', protocol: 'https:', isNative: true }),
+    { useEmulator: false, host: null, port: null }
+  );
+  assert.deepEqual(
+    resolverConfigEmulador({ hostname: 'localhost', protocol: 'http:', isNative: false }),
+    { useEmulator: true, host: 'localhost', port: 8080 }
+  );
+  assert.deepEqual(
+    resolverConfigEmulador({ hostname: 'recorrido-recolectores.web.app', protocol: 'https:', isNative: false }),
+    { useEmulator: false, host: null, port: null }
+  );
+  assert.deepEqual(
+    resolverConfigEmulador({ hostname: 'localhost', protocol: 'https:', isNative: true, search: '?emulator=1' }),
+    { useEmulator: true, host: '10.0.2.2', port: 8080 }
+  );
+  assert.deepEqual(
+    resolverConfigEmulador({ hostname: 'localhost', protocol: 'http:', isNative: false, search: '?prod=1' }),
+    { useEmulator: false, host: null, port: null }
+  );
+});
+
+test('debeGuardarPunto aplica filtro de inmovilidad >= 5 metros', () => {
+  const base = { lat: -37.3217, lng: -59.1332 };
+  const muyCerca = { lat: -37.32171, lng: -59.13321 }; // ~1.4m
+  const lejos = { lat: -37.3216, lng: -59.1332 }; // ~11.1m
+  assert.equal(debeGuardarPunto(null, base, 5), true);
+  assert.equal(debeGuardarPunto(base, muyCerca, 5), false);
+  assert.equal(debeGuardarPunto(base, lejos, 5), true);
+});
+
+test('ordenarPuntosPorTimestamp ordena sin mutar el array original', () => {
+  const orig = [{ ts: 30 }, { ts: 10 }, { ts: 20 }];
+  const sorted = ordenarPuntosPorTimestamp(orig);
+  assert.deepEqual(sorted.map((p) => p.ts), [10, 20, 30]);
+  assert.deepEqual(orig.map((p) => p.ts), [30, 10, 20]);
+});
