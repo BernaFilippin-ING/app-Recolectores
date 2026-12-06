@@ -236,6 +236,59 @@
   }
   .alerta.visible { display: block; }
 
+  .banner-bateria {
+    background: #fff8e6;
+    color: #92400e;
+    border: 1px solid #f0d48a;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .banner-bateria.visible { display: flex; }
+  .banner-bateria button {
+    background: #d97706;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .telemetry-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .telemetry-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sync-pill-btn {
+    border: 1px solid var(--borde);
+    background: #fff;
+    color: var(--verde);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+  }
+  .sync-pill-btn:disabled { opacity: 0.45; cursor: default; }
+  .val-ok { color: var(--verde) !important; }
+  .val-baja { color: var(--amarillo) !important; }
+  .val-critica { color: var(--rojo) !important; }
+
   select, input[type=text] {
     width: 100%;
     padding: 10px 12px;
@@ -381,6 +434,11 @@
     No se pudo obtener la ubicación GPS. Verificá que el permiso de ubicación esté activado.
   </div>
 
+  <div class="banner-bateria" id="banner-bateria">
+    <span>Android puede pausar el GPS si optimiza la batería de esta app.</span>
+    <button type="button" onclick="abrirConfigBateria()">Configurar</button>
+  </div>
+
   <div class="card" id="card-config">
     <div class="card-label">Configuración del turno</div>
     <div class="selector-row">
@@ -424,6 +482,19 @@
       </div>
     </div>
     <div class="coords-box" id="coords-box" style="margin-top: 15px;">Esperando señal GPS...</div>
+    <div class="telemetry-row">
+      <div class="info-item">
+        <div class="telemetry-header">
+          <div class="label" style="margin-bottom:0;">Cola Offline / Sync</div>
+          <button type="button" class="sync-pill-btn" id="btn-sync-ahora" onclick="forzarSyncManual()">Sincronizar</button>
+        </div>
+        <div class="valor" id="val-sync-estado" style="margin-top:4px; color: var(--verde);">Al día</div>
+      </div>
+      <div class="info-item">
+        <div class="label">Batería</div>
+        <div class="valor" id="val-bateria">--</div>
+      </div>
+    </div>
   </div>
 
   <div class="card">
@@ -494,7 +565,8 @@
     calcularDistanciaTotalKm,
     calcularTiempoActivoSegundos,
     resolverConfigEmulador,
-    debeGuardarPunto,
+    evaluarCalidadPunto,
+    formatearEstadoBateria,
     ordenarPuntosPorTimestamp
   } from "./js/tracker-utils.js";
 
@@ -536,6 +608,7 @@
   let watcherId = null;
   let nativeLocListener = null;
   let timerInterval = null;
+  let statusInterval = null;
   let unsubscribeSnapshot = null;
   let pausado = false;
   let finalizandoLocalmente = false;
@@ -626,7 +699,7 @@
         }
 
         for (const [vid, p] of Object.entries(latestVehicle)) {
-          batch.set(doc(db, 'live_status', vid), {
+          const livePayload = {
             lat: p.lat,
             lng: p.lng,
             accuracy: p.accuracy,
@@ -638,28 +711,38 @@
             recorridoId: p.recorridoId,
             sessionId: p.sessionId,
             fecha: p.fecha
-          }, { merge: true });
+          };
+          if (typeof p.batteryLevel === 'number' && p.batteryLevel >= 0 && p.batteryLevel <= 100) {
+            livePayload.batteryLevel = Math.round(p.batteryLevel);
+            livePayload.batteryCharging = Boolean(p.batteryCharging);
+          }
+          batch.set(doc(db, 'live_status', vid), livePayload, { merge: true });
         }
 
         for (const [recId, p] of Object.entries(latestRecorrido)) {
-          batch.set(doc(db, 'recorridos', recId), {
-            ultimaUbicacion: {
-              lat: p.lat,
-              lng: p.lng,
-              precision: p.accuracy,
-              speed: p.speed || 0,
-              hora: p.hora,
-              ts: p.ts
-            }
-          }, { merge: true });
+          const ultimaUbicacion = {
+            lat: p.lat,
+            lng: p.lng,
+            precision: p.accuracy,
+            speed: p.speed || 0,
+            hora: p.hora,
+            ts: p.ts
+          };
+          if (typeof p.batteryLevel === 'number' && p.batteryLevel >= 0 && p.batteryLevel <= 100) {
+            ultimaUbicacion.batteryLevel = Math.round(p.batteryLevel);
+            ultimaUbicacion.batteryCharging = Boolean(p.batteryCharging);
+          }
+          batch.set(doc(db, 'recorridos', recId), { ultimaUbicacion }, { merge: true });
         }
 
         await batch.commit();
         const remaining = current.slice(batchSlice.length);
         guardarColaOffline(remaining);
+        actualizarEstadoSyncUI(remaining.length);
         retryAttempt = 0;
       }
     } catch (e) {
+      actualizarEstadoSyncUI(leerColaOffline().length);
       retryAttempt++;
       const delayMs = Math.min(60000, 2000 * Math.pow(2, retryAttempt - 1));
       if (retryTimeoutId) clearTimeout(retryTimeoutId);
@@ -671,10 +754,104 @@
     }
   }
 
+  function actualizarEstadoSyncUI(pendingCount) {
+    const el = document.getElementById('val-sync-estado');
+    if (!el) return;
+    const count = Math.max(0, Number(pendingCount) || 0);
+    if (count === 0) {
+      el.textContent = navigator.onLine ? 'Al día' : 'Sin red (0 pend.)';
+      el.className = navigator.onLine ? 'valor val-ok' : 'valor val-baja';
+    } else {
+      el.textContent = `${count} pend.`;
+      el.className = navigator.onLine ? 'valor val-baja' : 'valor val-critica';
+    }
+  }
+
+  function actualizarEstadoBateriaUI(level, charging) {
+    const el = document.getElementById('val-bateria');
+    if (!el) return;
+    const fmt = formatearEstadoBateria(level, charging);
+    el.textContent = fmt.texto;
+    el.className = 'valor' + (fmt.nivelClase !== 'desconocida' ? ` val-${fmt.nivelClase}` : '');
+  }
+
+  async function leerBateriaWeb() {
+    if (typeof navigator.getBattery !== 'function') {
+      return { level: -1, charging: false };
+    }
+    try {
+      const bat = await navigator.getBattery();
+      return {
+        level: Math.round((bat.level ?? 0) * 100),
+        charging: Boolean(bat.charging)
+      };
+    } catch {
+      return { level: -1, charging: false };
+    }
+  }
+
+  async function actualizarTelemetriaSalud() {
+    const plugin = typeof Capacitor !== 'undefined' ? Capacitor.Plugins?.TrackingPlugin : null;
+    if (plugin?.getTrackingStatus) {
+      try {
+        const st = await plugin.getTrackingStatus();
+        actualizarEstadoSyncUI(st.pendingSyncCount ?? 0);
+        actualizarEstadoBateriaUI(st.batteryLevel, st.batteryCharging);
+        const banner = document.getElementById('banner-bateria');
+        if (banner) {
+          banner.classList.toggle('visible', st.ignoringBatteryOptimizations === false);
+        }
+        return;
+      } catch {
+        // Fallback abajo si el plugin falla
+      }
+    }
+    actualizarEstadoSyncUI(leerColaOffline().length);
+    const bat = await leerBateriaWeb();
+    actualizarEstadoBateriaUI(bat.level, bat.charging);
+  }
+
+  window.forzarSyncManual = async function() {
+    const btn = document.getElementById('btn-sync-ahora');
+    if (btn) btn.disabled = true;
+    try {
+      const plugin = typeof Capacitor !== 'undefined' ? Capacitor.Plugins?.TrackingPlugin : null;
+      if (plugin?.syncNow) {
+        await plugin.syncNow();
+      }
+      await sincronizarColaWeb();
+      await actualizarTelemetriaSalud();
+      agregarLog('Sincronización solicitada', 'ok');
+    } catch (e) {
+      agregarLog('No se pudo sincronizar: ' + (e.message || e), 'err');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.abrirConfigBateria = async function() {
+    const plugin = typeof Capacitor !== 'undefined' ? Capacitor.Plugins?.TrackingPlugin : null;
+    if (plugin?.openBatteryOptimizationSettings) {
+      await plugin.openBatteryOptimizationSettings().catch(() => {});
+      setTimeout(() => actualizarTelemetriaSalud(), 1500);
+    }
+  };
+
   window.addEventListener('online', () => {
     sincronizarColaWeb();
     if (typeof Capacitor !== 'undefined' && Capacitor.Plugins?.TrackingPlugin?.syncNow) {
       Capacitor.Plugins.TrackingPlugin.syncNow().catch(() => {});
+    }
+    actualizarTelemetriaSalud();
+  });
+
+  window.addEventListener('offline', () => {
+    actualizarTelemetriaSalud();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      actualizarTelemetriaSalud();
     }
   });
 
@@ -687,6 +864,9 @@
 
   window.addEventListener('DOMContentLoaded', async () => {
     sincronizarColaWeb();
+    actualizarTelemetriaSalud();
+    if (statusInterval) clearInterval(statusInterval);
+    statusInterval = setInterval(actualizarTelemetriaSalud, 10000);
     const savedId = localStorage.getItem('recorridoActivoId');
     const savedSession = localStorage.getItem('sessionId');
     if (savedId) {
@@ -872,6 +1052,12 @@
               if (plugin.addListener) {
                 nativeLocListener = await plugin.addListener('locationUpdate', (loc) => {
                   actualizarCoordsUI(loc.lat, loc.lng, loc.precision);
+                  if (typeof loc.pendingSyncCount === 'number') {
+                    actualizarEstadoSyncUI(loc.pendingSyncCount);
+                  }
+                  if (typeof loc.batteryLevel === 'number') {
+                    actualizarEstadoBateriaUI(loc.batteryLevel, Boolean(loc.batteryCharging));
+                  }
                   puntosCapturadosLocales.push({ lat: loc.lat, lng: loc.lng, ts: loc.ts });
                 });
               }
@@ -903,7 +1089,7 @@
           navigator.geolocation.clearWatch(watcherId);
       }
       watcherId = navigator.geolocation.watchPosition(
-          (pos) => {
+          async (pos) => {
               document.getElementById('alerta-gps').classList.remove('visible');
               if (pausado || !recorridoId) return;
 
@@ -916,7 +1102,8 @@
 
               actualizarCoordsUI(lat, lng, accuracy);
 
-              if (!debeGuardarPunto(ultimoPuntoWeb, nuevo, 5)) {
+              const evalRes = evaluarCalidadPunto(ultimoPuntoWeb, nuevo);
+              if (!evalRes.aceptado) {
                   return;
               }
               ultimoPuntoWeb = nuevo;
@@ -924,8 +1111,9 @@
 
               const fecha = recorridoFecha || fechaLocalISO();
               const vehiculoId = vehiculoActualId || normalizarVehiculoId(camion);
+              const bat = await leerBateriaWeb();
 
-              encolarPuntoWeb({
+              const puntoObj = {
                   lat,
                   lng,
                   accuracy,
@@ -938,7 +1126,14 @@
                   camion,
                   vehiculoId,
                   fecha
-              });
+              };
+              if (bat.level >= 0) {
+                  puntoObj.batteryLevel = bat.level;
+                  puntoObj.batteryCharging = bat.charging;
+              }
+
+              encolarPuntoWeb(puntoObj);
+              actualizarEstadoSyncUI(leerColaOffline().length);
               sincronizarColaWeb();
           },
           (err) => {

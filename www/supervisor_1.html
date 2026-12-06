@@ -365,6 +365,9 @@
   .camion-stats { display: flex; gap: 12px; }
   .camion-stat { font-size: 11px; color: var(--texto-sec); }
   .camion-stat strong { color: var(--texto); font-weight: 600; font-family: 'DM Mono', monospace; }
+  .bat-ok { color: var(--verde) !important; }
+  .bat-baja { color: var(--amarillo) !important; }
+  .bat-critica { color: var(--rojo) !important; }
 
   .camion-coords {
     font-size: 10px;
@@ -712,6 +715,7 @@
     formatTiempo,
     escapeHtml,
     resolverConfigEmulador,
+    formatearEstadoBateria,
     ordenarPuntosPorTimestamp
   } from "./js/tracker-utils.js";
 
@@ -804,9 +808,18 @@
             lat: live.lat,
             lng: live.lng,
             precision: live.accuracy ?? meta.ultimaUbicacion?.precision ?? 0,
-            ts: live.ts ?? meta.ultimaUbicacion?.ts ?? 0
+            ts: live.ts ?? meta.ultimaUbicacion?.ts ?? 0,
+            batteryLevel: typeof live.batteryLevel === 'number' ? live.batteryLevel : meta.ultimaUbicacion?.batteryLevel,
+            batteryCharging: typeof live.batteryCharging === 'boolean' ? live.batteryCharging : meta.ultimaUbicacion?.batteryCharging
           }
         : meta.ultimaUbicacion || null;
+
+      const batteryLevel = (aplicaLive && typeof live?.batteryLevel === 'number')
+        ? live.batteryLevel
+        : ultimaUbicacion?.batteryLevel;
+      const batteryCharging = (aplicaLive && typeof live?.batteryCharging === 'boolean')
+        ? live.batteryCharging
+        : Boolean(ultimaUbicacion?.batteryCharging);
 
       const puntosHistorial = puntosPorRecorrido[id];
       const puntos = (puntosHistorial && puntosHistorial.length > 0)
@@ -818,6 +831,8 @@
         vehiculoId,
         estado: (aplicaLive && esEstadoEnCurso(meta.estado) && live.estado) ? live.estado : meta.estado,
         ultimaUbicacion,
+        batteryLevel,
+        batteryCharging,
         puntos
       };
     }
@@ -879,7 +894,9 @@
         }
 
         if (recorrido.ultimaUbicacion && esEstadoEnCurso(recorrido.estado)) {
-          const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}`;
+          const batFmt = formatearEstadoBateria(recorrido.batteryLevel, recorrido.batteryCharging);
+          const batHtml = batFmt.nivelClase !== 'desconocida' ? `<br>Batería: ${escapeHtml(batFmt.texto)}` : '';
+          const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}${batHtml}`;
           const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color) })
             .addTo(mapa)
             .bindPopup(popupHtml);
@@ -952,6 +969,10 @@
       const coordsTxt = r.ultimaUbicacion
         ? `${Number(r.ultimaUbicacion.lat).toFixed(5)}, ${Number(r.ultimaUbicacion.lng).toFixed(5)}`
         : 'Sin datos GPS';
+      const batFmt = formatearEstadoBateria(r.batteryLevel, r.batteryCharging);
+      const batStatHtml = batFmt.nivelClase !== 'desconocida'
+        ? `<div class="camion-stat">Bat: <strong class="bat-${batFmt.nivelClase}">${escapeHtml(batFmt.texto)}</strong></div>`
+        : '';
 
       card.innerHTML = `
         <div class="camion-header">
@@ -967,6 +988,7 @@
           <div class="camion-stat">Puntos: <strong>${puntos}</strong></div>
           <div class="camion-stat">Inicio: <strong>${escapeHtml(r.horaInicio || '--')}</strong></div>
           ${r.horaFin ? `<div class="camion-stat">Fin: <strong>${escapeHtml(r.horaFin)}</strong></div>` : ''}
+          ${batStatHtml}
         </div>
         <div class="camion-coords">${escapeHtml(coordsTxt)}</div>
         <div class="barra-mini"><div class="barra-mini-fill" style="width:${pct}%; background:${color};"></div></div>

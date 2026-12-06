@@ -44,7 +44,17 @@ public class TrackingService extends Service {
     private static volatile LocationUpdateCallback locationCallback = null;
 
     public interface LocationUpdateCallback {
-        void onLocationCaptured(double lat, double lng, float accuracy, float speed, String hora, long ts);
+        void onLocationCaptured(
+                double lat,
+                double lng,
+                float accuracy,
+                float speed,
+                String hora,
+                long ts,
+                int batteryLevel,
+                boolean batteryCharging,
+                int pendingSyncCount
+        );
     }
 
     public static boolean isRunning() {
@@ -79,18 +89,29 @@ public class TrackingService extends Service {
             final float speed = location.hasSpeed() ? location.getSpeed() : 0f;
             final long ts = location.getTime() > 0 ? location.getTime() : System.currentTimeMillis();
 
-            if (lastLocation != null && lastLocation.distanceTo(location) < TrackingConfig.MIN_DISTANCE_METERS) {
-                return;
-            }
-            if (lastLocation == null && stateStore.hasLastLocation()) {
-                if (!TrackingConfig.shouldAcceptPoint(
-                        stateStore.getLastLat(), stateStore.getLastLng(),
-                        lat, lng, TrackingConfig.MIN_DISTANCE_METERS)) {
-                    return;
+            boolean hasPrev = lastLocation != null || stateStore.hasLastLocation();
+            double prevLat = lastLocation != null ? lastLocation.getLatitude() : stateStore.getLastLat();
+            double prevLng = lastLocation != null ? lastLocation.getLongitude() : stateStore.getLastLng();
+            long prevTs = lastLocation != null
+                    ? (lastLocation.getTime() > 0 ? lastLocation.getTime() : ts)
+                    : stateStore.getLastTs();
+
+            TrackingConfig.PointRejectionReason reason = TrackingConfig.evaluatePoint(
+                    hasPrev, prevLat, prevLng, prevTs, lat, lng, accuracy, ts);
+
+            if (reason != TrackingConfig.PointRejectionReason.ACCEPTED) {
+                if (reason == TrackingConfig.PointRejectionReason.LOW_ACCURACY
+                        || reason == TrackingConfig.PointRejectionReason.UNREALISTIC_SPEED) {
+                    if (dbExecutor != null && !dbExecutor.isShutdown()) {
+                        dbExecutor.execute(() -> stateStore.incrementFilteredCount());
+                    }
+                    Log.d(TAG, "Punto GPS descartado por calidad (" + reason + "): acc=" + accuracy);
                 }
+                return;
             }
             lastLocation = location;
 
+            final BatteryHelper.BatterySnapshot battery = BatteryHelper.readBattery(TrackingService.this);
             final String hora = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(ts));
             final String pointFecha = (fecha != null && !fecha.isEmpty())
                     ? fecha
@@ -104,19 +125,29 @@ public class TrackingService extends Service {
 
             if (dbExecutor != null && !dbExecutor.isShutdown()) {
                 dbExecutor.execute(() -> {
+                    int pendingCount = 0;
                     try {
-                        db.insertPoint(lat, lng, accuracy, speed, hora, ts, recId, sessId, cam, vehId, pointFecha);
+                        db.insertPoint(
+                                lat, lng, accuracy, speed, hora, ts,
+                                recId, sessId, cam, vehId, pointFecha,
+                                battery.level, battery.charging
+                        );
                         stateStore.saveLastLocation(lat, lng, accuracy, ts);
+                        stateStore.saveLastBattery(battery.level, battery.charging);
                         SyncWorker.enqueueSync(TrackingService.this);
+                        pendingCount = db.getPendingCount();
                     } catch (Exception e) {
                         Log.e(TAG, "Error guardando punto GPS en SQLite", e);
                     }
-                });
-            }
 
-            LocationUpdateCallback cb = locationCallback;
-            if (cb != null) {
-                cb.onLocationCaptured(lat, lng, accuracy, speed, hora, ts);
+                    LocationUpdateCallback cb = locationCallback;
+                    if (cb != null) {
+                        cb.onLocationCaptured(
+                                lat, lng, accuracy, speed, hora, ts,
+                                battery.level, battery.charging, pendingCount
+                        );
+                    }
+                });
             }
         }
 

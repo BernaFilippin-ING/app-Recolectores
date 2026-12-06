@@ -2,7 +2,9 @@ package com.filippin.monitor;
 
 import android.Manifest;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -45,7 +47,7 @@ public class TrackingPlugin extends Plugin {
     public void load() {
         super.load();
         bridgeExecutor = Executors.newSingleThreadExecutor();
-        TrackingService.setLocationUpdateCallback((lat, lng, accuracy, speed, hora, ts) -> {
+        TrackingService.setLocationUpdateCallback((lat, lng, accuracy, speed, hora, ts, batteryLevel, batteryCharging, pendingSyncCount) -> {
             JSObject payload = new JSObject();
             payload.put("lat", lat);
             payload.put("lng", lng);
@@ -54,6 +56,9 @@ public class TrackingPlugin extends Plugin {
             payload.put("speed", speed);
             payload.put("hora", hora);
             payload.put("ts", ts);
+            payload.put("batteryLevel", batteryLevel);
+            payload.put("batteryCharging", batteryCharging);
+            payload.put("pendingSyncCount", pendingSyncCount);
             notifyListeners("locationUpdate", payload);
         });
     }
@@ -218,6 +223,10 @@ public class TrackingPlugin extends Plugin {
         bridgeExecutor.execute(() -> {
             TrackingStateStore store = new TrackingStateStore(getContext());
             int pendingCount = LocalDatabase.getInstance(getContext()).getPendingCount();
+            BatteryHelper.BatterySnapshot battery = BatteryHelper.readBattery(getContext());
+            int batteryLevel = battery.level >= 0 ? battery.level : store.getLastBatteryLevel();
+            boolean batteryCharging = battery.level >= 0 ? battery.charging : store.isLastBatteryCharging();
+
             JSObject ret = new JSObject();
             ret.put("running", TrackingService.isRunning());
             ret.put("active", store.isActive());
@@ -226,6 +235,10 @@ public class TrackingPlugin extends Plugin {
             ret.put("camion", store.getCamion());
             ret.put("vehiculoId", store.getVehiculoId());
             ret.put("pendingSyncCount", pendingCount);
+            ret.put("batteryLevel", batteryLevel);
+            ret.put("batteryCharging", batteryCharging);
+            ret.put("ignoringBatteryOptimizations", BatteryHelper.isIgnoringBatteryOptimizations(getContext()));
+            ret.put("filteredPointsCount", store.getFilteredCount());
             if (store.hasLastLocation()) {
                 JSObject lastLoc = new JSObject();
                 lastLoc.put("lat", store.getLastLat());
@@ -236,6 +249,34 @@ public class TrackingPlugin extends Plugin {
             }
             call.resolve(ret);
         });
+    }
+
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        boolean opened = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + getContext().getPackageName()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(intent);
+                opened = true;
+            } catch (Exception e) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(fallback);
+                    opened = true;
+                } catch (Exception ignored) {
+                    opened = false;
+                }
+            }
+        } else {
+            opened = true;
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
+        call.resolve(ret);
     }
 
     private void startServiceCompat(Intent serviceIntent) {

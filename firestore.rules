@@ -15,7 +15,13 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if (!('lat' in request.resource.data) && !('lng' in request.resource.data)
           || validCoords(request.resource.data.lat, request.resource.data.lng))
-        && (!('estado' in request.resource.data) || validEstado(request.resource.data.estado));
+        && (!('estado' in request.resource.data) || validEstado(request.resource.data.estado))
+        && (!('batteryLevel' in request.resource.data)
+          || (request.resource.data.batteryLevel is int
+              && request.resource.data.batteryLevel >= 0
+              && request.resource.data.batteryLevel <= 100))
+        && (!('batteryCharging' in request.resource.data)
+          || request.resource.data.batteryCharging is bool);
       allow delete: if false;
     }
 

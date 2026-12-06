@@ -14,7 +14,7 @@ import java.util.List;
  */
 public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
     private static final String DATABASE_NAME = "tracking_db";
-    private static final int DATABASE_VERSION = 2;
+    private static final int DATABASE_VERSION = 3;
     public static final String TABLE_POINTS = "gps_points";
     private static final String IDX_PENDING = "idx_gps_points_pending";
 
@@ -50,6 +50,8 @@ public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
                 "camion TEXT, " +
                 "vehiculoId TEXT, " +
                 "fecha TEXT, " +
+                "batteryLevel INTEGER DEFAULT -1, " +
+                "batteryCharging INTEGER DEFAULT 0, " +
                 "synced INTEGER DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS " + IDX_PENDING + " ON " + TABLE_POINTS + "(synced, ts, id)");
     }
@@ -59,6 +61,11 @@ public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
         if (oldVersion < 2) {
             db.execSQL("DROP TABLE IF EXISTS " + TABLE_POINTS);
             onCreate(db);
+            return;
+        }
+        if (oldVersion == 2 && newVersion >= 3) {
+            db.execSQL("ALTER TABLE " + TABLE_POINTS + " ADD COLUMN batteryLevel INTEGER DEFAULT -1");
+            db.execSQL("ALTER TABLE " + TABLE_POINTS + " ADD COLUMN batteryCharging INTEGER DEFAULT 0");
         }
     }
 
@@ -75,6 +82,24 @@ public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
             String vehiculoId,
             String fecha
     ) {
+        return insertPoint(lat, lng, accuracy, speed, hora, ts, recorridoId, sessionId, camion, vehiculoId, fecha, -1, false);
+    }
+
+    public long insertPoint(
+            double lat,
+            double lng,
+            float accuracy,
+            float speed,
+            String hora,
+            long ts,
+            String recorridoId,
+            String sessionId,
+            String camion,
+            String vehiculoId,
+            String fecha,
+            int batteryLevel,
+            boolean batteryCharging
+    ) {
         SQLiteDatabase db = this.getWritableDatabase();
         ContentValues values = new ContentValues();
         values.put("lat", lat);
@@ -90,6 +115,8 @@ public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
                 ? vehiculoId
                 : TrackingConfig.normalizeVehicleId(camion));
         values.put("fecha", fecha != null ? fecha : "");
+        values.put("batteryLevel", batteryLevel);
+        values.put("batteryCharging", batteryCharging ? 1 : 0);
         values.put("synced", 0);
         return db.insert(TABLE_POINTS, null, values);
     }
@@ -100,7 +127,8 @@ public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
         SQLiteDatabase db = this.getReadableDatabase();
         String[] cols = {
                 "id", "lat", "lng", "accuracy", "speed", "hora", "ts",
-                "recorridoId", "sessionId", "camion", "vehiculoId", "fecha"
+                "recorridoId", "sessionId", "camion", "vehiculoId", "fecha",
+                "batteryLevel", "batteryCharging"
         };
         try (Cursor cursor = db.query(
                 TABLE_POINTS,
@@ -125,7 +153,9 @@ public class LocalDatabase extends SQLiteOpenHelper implements PointStore {
                         cursor.getString(8),
                         cursor.getString(9),
                         cursor.getString(10),
-                        cursor.getString(11)
+                        cursor.getString(11),
+                        cursor.getInt(12),
+                        cursor.getInt(13) == 1
                 ));
             }
         }

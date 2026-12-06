@@ -11,6 +11,8 @@ import {
   escapeHtml,
   resolverConfigEmulador,
   debeGuardarPunto,
+  evaluarCalidadPunto,
+  formatearEstadoBateria,
   ordenarPuntosPorTimestamp
 } from '../www/js/tracker-utils.js';
 
@@ -105,4 +107,39 @@ test('ordenarPuntosPorTimestamp ordena sin mutar el array original', () => {
   const sorted = ordenarPuntosPorTimestamp(orig);
   assert.deepEqual(sorted.map((p) => p.ts), [10, 20, 30]);
   assert.deepEqual(orig.map((p) => p.ts), [30, 10, 20]);
+});
+
+test('evaluarCalidadPunto filtra ruido por precisión, inmovilidad y velocidad irreal', () => {
+  const base = { lat: -37.3217, lng: -59.1332, accuracy: 8, ts: 1000000 };
+
+  assert.equal(
+    evaluarCalidadPunto(base, { lat: 999, lng: -59.13, accuracy: 5, ts: 1005000 }).motivo,
+    'INVALID_COORDS'
+  );
+  assert.equal(
+    evaluarCalidadPunto(base, { lat: -37.3216, lng: -59.1332, accuracy: 65, ts: 1005000 }).motivo,
+    'LOW_ACCURACY'
+  );
+  assert.equal(
+    evaluarCalidadPunto(base, { lat: -37.32171, lng: -59.13321, accuracy: 6, ts: 1005000 }).motivo,
+    'IMMOVABLE'
+  );
+  // ~500m en 2 segundos (~900 km/h) => salto irreal
+  assert.equal(
+    evaluarCalidadPunto(base, { lat: -37.3172, lng: -59.1332, accuracy: 8, ts: 1002000 }).motivo,
+    'UNREALISTIC_SPEED'
+  );
+
+  // ~22m en 5 segundos con buena precisión => aceptado
+  const ok = evaluarCalidadPunto(base, { lat: -37.3215, lng: -59.1332, accuracy: 8, ts: 1005000 });
+  assert.equal(ok.aceptado, true);
+  assert.equal(ok.motivo, 'ACCEPTED');
+});
+
+test('formatearEstadoBateria clasifica porcentajes y carga', () => {
+  assert.deepEqual(formatearEstadoBateria(85, false), { texto: '85%', nivelClase: 'ok' });
+  assert.deepEqual(formatearEstadoBateria(20, true), { texto: '20% ⚡', nivelClase: 'baja' });
+  assert.deepEqual(formatearEstadoBateria(10, false), { texto: '10%', nivelClase: 'critica' });
+  assert.deepEqual(formatearEstadoBateria(-1, false), { texto: '--', nivelClase: 'desconocida' });
+  assert.deepEqual(formatearEstadoBateria(null, false), { texto: '--', nivelClase: 'desconocida' });
 });

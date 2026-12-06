@@ -24,6 +24,9 @@ public class TrackingStateStore {
     private static final String KEY_LAST_LNG = "last_lng";
     private static final String KEY_LAST_ACCURACY = "last_accuracy";
     private static final String KEY_LAST_TS = "last_ts";
+    private static final String KEY_LAST_BATTERY_LEVEL = "last_battery_level";
+    private static final String KEY_LAST_BATTERY_CHARGING = "last_battery_charging";
+    private static final String KEY_FILTERED_COUNT = "filtered_count";
 
     private final SharedPreferences prefs;
 
@@ -55,6 +58,7 @@ public class TrackingStateStore {
                 .putString(KEY_VEHICULO_ID, resolvedVehiculoId)
                 .putString(KEY_FECHA, fecha != null ? fecha : "")
                 .putString(KEY_FIRESTORE_BASE_URL, resolvedBaseUrl)
+                .putInt(KEY_FILTERED_COUNT, 0)
                 .apply();
     }
 
@@ -66,8 +70,21 @@ public class TrackingStateStore {
         prefs.edit()
                 .putBoolean(KEY_ACTIVE, false)
                 .putBoolean(KEY_PAUSED, false)
+                .putInt(KEY_FILTERED_COUNT, 0)
                 .remove(KEY_HAS_LAST_LOC)
                 .apply();
+    }
+
+    public void saveLastBattery(int level, boolean charging) {
+        prefs.edit()
+                .putInt(KEY_LAST_BATTERY_LEVEL, level)
+                .putBoolean(KEY_LAST_BATTERY_CHARGING, charging)
+                .apply();
+    }
+
+    public void incrementFilteredCount() {
+        int current = prefs.getInt(KEY_FILTERED_COUNT, 0);
+        prefs.edit().putInt(KEY_FILTERED_COUNT, current + 1).apply();
     }
 
     public void saveLastLocation(double lat, double lng, float accuracy, long ts) {
@@ -132,5 +149,17 @@ public class TrackingStateStore {
 
     public long getLastTs() {
         return prefs.getLong(KEY_LAST_TS, 0L);
+    }
+
+    public int getLastBatteryLevel() {
+        return prefs.getInt(KEY_LAST_BATTERY_LEVEL, -1);
+    }
+
+    public boolean isLastBatteryCharging() {
+        return prefs.getBoolean(KEY_LAST_BATTERY_CHARGING, false);
+    }
+
+    public int getFilteredCount() {
+        return prefs.getInt(KEY_FILTERED_COUNT, 0);
     }
 }

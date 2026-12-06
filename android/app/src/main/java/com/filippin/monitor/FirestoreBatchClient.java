@@ -95,14 +95,18 @@ public class FirestoreBatchClient implements BatchUploader {
             GpsPoint p = entry.getValue();
             String fecha = (p.fecha != null && !p.fecha.isEmpty()) ? p.fecha : "sin_fecha";
             String livePath = docPrefix + "/live_status/" + vehiculoId;
+            boolean hasBattery = p.batteryLevel >= 0 && p.batteryLevel <= 100;
 
             if (!firstWrite) {
                 writes.append(',');
             }
             firstWrite = false;
 
-            writes.append("{\"updateMask\":{\"fieldPaths\":[\"lat\",\"lng\",\"accuracy\",\"speed\",\"hora\",\"ts\",\"camion\",\"vehiculoId\",\"recorridoId\",\"sessionId\",\"fecha\"]},")
-                    .append("\"update\":{\"name\":").append(jsonString(livePath)).append(",\"fields\":{")
+            writes.append("{\"updateMask\":{\"fieldPaths\":[\"lat\",\"lng\",\"accuracy\",\"speed\",\"hora\",\"ts\",\"camion\",\"vehiculoId\",\"recorridoId\",\"sessionId\",\"fecha\"");
+            if (hasBattery) {
+                writes.append(",\"batteryLevel\",\"batteryCharging\"");
+            }
+            writes.append("]},\"update\":{\"name\":").append(jsonString(livePath)).append(",\"fields\":{")
                     .append("\"lat\":{\"doubleValue\":").append(formatDouble(p.lat)).append("},")
                     .append("\"lng\":{\"doubleValue\":").append(formatDouble(p.lng)).append("},")
                     .append("\"accuracy\":{\"doubleValue\":").append(formatDouble(p.accuracy)).append("},")
@@ -113,14 +117,19 @@ public class FirestoreBatchClient implements BatchUploader {
                     .append("\"vehiculoId\":{\"stringValue\":").append(jsonString(vehiculoId)).append("},")
                     .append("\"recorridoId\":{\"stringValue\":").append(jsonString(p.recorridoId)).append("},")
                     .append("\"sessionId\":{\"stringValue\":").append(jsonString(p.sessionId)).append("},")
-                    .append("\"fecha\":{\"stringValue\":").append(jsonString(fecha)).append("}")
-                    .append("}}}");
+                    .append("\"fecha\":{\"stringValue\":").append(jsonString(fecha)).append("}");
+            if (hasBattery) {
+                writes.append(",\"batteryLevel\":{\"integerValue\":").append(jsonString(String.valueOf(p.batteryLevel))).append("},")
+                        .append("\"batteryCharging\":{\"booleanValue\":").append(p.batteryCharging ? "true" : "false").append("}");
+            }
+            writes.append("}}}");
         }
 
         for (Map.Entry<String, GpsPoint> entry : latestByRecorrido.entrySet()) {
             String recorridoId = entry.getKey();
             GpsPoint p = entry.getValue();
             String recPath = docPrefix + "/recorridos/" + recorridoId;
+            boolean hasBattery = p.batteryLevel >= 0 && p.batteryLevel <= 100;
 
             if (!firstWrite) {
                 writes.append(',');
@@ -135,8 +144,12 @@ public class FirestoreBatchClient implements BatchUploader {
                     .append("\"precision\":{\"doubleValue\":").append(formatDouble(p.accuracy)).append("},")
                     .append("\"speed\":{\"doubleValue\":").append(formatDouble(p.speed)).append("},")
                     .append("\"hora\":{\"stringValue\":").append(jsonString(p.hora)).append("},")
-                    .append("\"ts\":{\"integerValue\":").append(jsonString(String.valueOf(p.ts))).append("}")
-                    .append("}}}}}}");
+                    .append("\"ts\":{\"integerValue\":").append(jsonString(String.valueOf(p.ts))).append("}");
+            if (hasBattery) {
+                writes.append(",\"batteryLevel\":{\"integerValue\":").append(jsonString(String.valueOf(p.batteryLevel))).append("},")
+                        .append("\"batteryCharging\":{\"booleanValue\":").append(p.batteryCharging ? "true" : "false").append("}");
+            }
+            writes.append("}}}}}}");
         }
 
         return "{\"writes\":[" + writes + "]}";

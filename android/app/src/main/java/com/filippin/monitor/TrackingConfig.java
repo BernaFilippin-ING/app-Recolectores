@@ -12,6 +12,9 @@ public final class TrackingConfig {
     public static final String DEFAULT_FIRESTORE_BASE_URL = "https://firestore.googleapis.com";
 
     public static final float MIN_DISTANCE_METERS = 5.0f;
+    public static final float MAX_ACCURACY_METERS = 40.0f;
+    public static final double MAX_PLAUSIBLE_SPEED_MPS = 33.33;
+    public static final double TELEPORT_DISTANCE_THRESHOLD_METERS = 50.0;
     public static final long GPS_INTERVAL_MS = 5000L;
     public static final int SYNC_BATCH_SIZE = 50;
 
@@ -19,6 +22,14 @@ public final class TrackingConfig {
     public static final String SYNC_WORK_NAME = "gps_batch_sync";
 
     private static final double EARTH_RADIUS_METERS = 6371000.0;
+
+    public enum PointRejectionReason {
+        ACCEPTED,
+        INVALID_COORDS,
+        LOW_ACCURACY,
+        IMMOVABLE,
+        UNREALISTIC_SPEED
+    }
 
     private TrackingConfig() {}
 
@@ -47,5 +58,38 @@ public final class TrackingConfig {
 
     public static boolean shouldAcceptPoint(double lastLat, double lastLng, double newLat, double newLng, float minDistanceMeters) {
         return haversineMeters(lastLat, lastLng, newLat, newLng) >= minDistanceMeters;
+    }
+
+    public static PointRejectionReason evaluatePoint(
+            boolean hasLast,
+            double lastLat,
+            double lastLng,
+            long lastTs,
+            double newLat,
+            double newLng,
+            float newAccuracy,
+            long newTs
+    ) {
+        if (!Double.isFinite(newLat) || !Double.isFinite(newLng)
+                || newLat < -90.0 || newLat > 90.0
+                || newLng < -180.0 || newLng > 180.0) {
+            return PointRejectionReason.INVALID_COORDS;
+        }
+        if (Float.isNaN(newAccuracy) || newAccuracy < 0f || newAccuracy > MAX_ACCURACY_METERS) {
+            return PointRejectionReason.LOW_ACCURACY;
+        }
+        if (hasLast) {
+            double dist = haversineMeters(lastLat, lastLng, newLat, newLng);
+            if (dist < MIN_DISTANCE_METERS) {
+                return PointRejectionReason.IMMOVABLE;
+            }
+            if (dist > TELEPORT_DISTANCE_THRESHOLD_METERS) {
+                double dtSec = (newTs - lastTs) / 1000.0;
+                if (dtSec <= 0.0 || (dist / dtSec) > MAX_PLAUSIBLE_SPEED_MPS) {
+                    return PointRejectionReason.UNREALISTIC_SPEED;
+                }
+            }
+        }
+        return PointRejectionReason.ACCEPTED;
     }
 }

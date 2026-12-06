@@ -137,6 +137,13 @@ export function resolverConfigEmulador({
   return { useEmulator: false, host: null, port: null };
 }
 
+export const GPS_DEFAULTS = {
+  minDistanceMeters: 5,
+  maxAccuracyMeters: 40,
+  maxSpeedMps: 33.33,
+  teleportDistanceMeters: 50
+};
+
 export function debeGuardarPunto(ultimoPunto, nuevoPunto, distanciaMinMetros = 5) {
   if (!ultimoPunto || typeof ultimoPunto.lat !== 'number' || typeof ultimoPunto.lng !== 'number') {
     return true;
@@ -145,4 +152,65 @@ export function debeGuardarPunto(ultimoPunto, nuevoPunto, distanciaMinMetros = 5
     return false;
   }
   return calcularDistanciaMetros(ultimoPunto.lat, ultimoPunto.lng, nuevoPunto.lat, nuevoPunto.lng) >= distanciaMinMetros;
+}
+
+export function evaluarCalidadPunto(ultimoPunto, nuevoPunto, opts = {}) {
+  const minDistanceMeters = opts.minDistanceMeters ?? GPS_DEFAULTS.minDistanceMeters;
+  const maxAccuracyMeters = opts.maxAccuracyMeters ?? GPS_DEFAULTS.maxAccuracyMeters;
+  const maxSpeedMps = opts.maxSpeedMps ?? GPS_DEFAULTS.maxSpeedMps;
+  const teleportDistanceMeters = opts.teleportDistanceMeters ?? GPS_DEFAULTS.teleportDistanceMeters;
+
+  const lat = nuevoPunto?.lat;
+  const lng = nuevoPunto?.lng;
+  if (
+    typeof lat !== 'number' || typeof lng !== 'number' ||
+    !Number.isFinite(lat) || !Number.isFinite(lng) ||
+    lat < -90 || lat > 90 || lng < -180 || lng > 180
+  ) {
+    return { aceptado: false, motivo: 'INVALID_COORDS', distanciaMetros: 0 };
+  }
+
+  const accuracy = nuevoPunto?.accuracy ?? nuevoPunto?.precision;
+  if (typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > maxAccuracyMeters) {
+    return { aceptado: false, motivo: 'LOW_ACCURACY', distanciaMetros: 0 };
+  }
+
+  if (
+    ultimoPunto &&
+    typeof ultimoPunto.lat === 'number' &&
+    typeof ultimoPunto.lng === 'number'
+  ) {
+    const dist = calcularDistanciaMetros(ultimoPunto.lat, ultimoPunto.lng, lat, lng);
+    if (dist < minDistanceMeters) {
+      return { aceptado: false, motivo: 'IMMOVABLE', distanciaMetros: dist };
+    }
+    if (dist > teleportDistanceMeters) {
+      const prevTs = ultimoPunto.ts;
+      const currTs = nuevoPunto.ts;
+      if (typeof prevTs === 'number' && typeof currTs === 'number') {
+        const dtSec = (currTs - prevTs) / 1000;
+        if (dtSec <= 0 || dist / dtSec > maxSpeedMps) {
+          return { aceptado: false, motivo: 'UNREALISTIC_SPEED', distanciaMetros: dist };
+        }
+      }
+    }
+    return { aceptado: true, motivo: 'ACCEPTED', distanciaMetros: dist };
+  }
+
+  return { aceptado: true, motivo: 'ACCEPTED', distanciaMetros: 0 };
+}
+
+export function formatearEstadoBateria(level, charging = false) {
+  if (level === null || level === undefined || Number.isNaN(Number(level)) || Number(level) < 0) {
+    return { texto: '--', nivelClase: 'desconocida' };
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(Number(level))));
+  const texto = charging ? `${pct}% ⚡` : `${pct}%`;
+  let nivelClase = 'ok';
+  if (pct <= 15) {
+    nivelClase = 'critica';
+  } else if (pct <= 25) {
+    nivelClase = 'baja';
+  }
+  return { texto, nivelClase };
 }

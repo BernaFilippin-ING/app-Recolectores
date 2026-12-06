@@ -119,7 +119,7 @@ async function run() {
       },
       {
         updateMask: {
-          fieldPaths: ['lat', 'lng', 'accuracy', 'speed', 'hora', 'ts', 'camion', 'vehiculoId', 'recorridoId', 'sessionId', 'fecha']
+          fieldPaths: ['lat', 'lng', 'accuracy', 'speed', 'hora', 'ts', 'camion', 'vehiculoId', 'recorridoId', 'sessionId', 'fecha', 'batteryLevel', 'batteryCharging']
         },
         update: {
           name: `${DOC_PREFIX}/live_status/camion_3`,
@@ -134,7 +134,9 @@ async function run() {
             vehiculoId: { stringValue: 'camion_3' },
             recorridoId: { stringValue: recId },
             sessionId: { stringValue: 'sess_e2e' },
-            fecha: { stringValue: '2026-12-05' }
+            fecha: { stringValue: '2026-12-05' },
+            batteryLevel: { integerValue: '78' },
+            batteryCharging: { booleanValue: true }
           }
         }
       },
@@ -172,6 +174,21 @@ async function run() {
   assert.equal(liveRes.ok, true);
   assert.equal(liveRes.body.fields.lat.doubleValue, -37.3210);
   assert.equal(liveRes.body.fields.ts.integerValue, '1700000006000');
+  assert.equal(liveRes.body.fields.batteryLevel.integerValue, '78');
+  assert.equal(liveRes.body.fields.batteryCharging.booleanValue, true);
+
+  // 5b. Verificar rechazo de batería fuera de rango en live_status
+  const badBatteryRes = await requestJson(`${BASE_URL}/${DOC_PREFIX}/live_status/camion_3`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        lat: { doubleValue: -37.3210 },
+        lng: { doubleValue: -59.1325 },
+        batteryLevel: { integerValue: '150' }
+      }
+    })
+  });
+  assert.equal(badBatteryRes.status, 403, `Se esperaba 403 por batteryLevel=150, llegó ${badBatteryRes.status}`);
 
   const queryRes = await requestJson(`${BASE_URL}/${DOC_PREFIX}/rutas_historial/camion_3:runQuery`, {
     method: 'POST',

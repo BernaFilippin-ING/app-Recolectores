@@ -73,3 +73,16 @@ test('firebase.json y firestore.rules están configurados correctamente', () => 
   assert.equal(rules.includes('match /rutas_historial/{vehiculoId}/{fecha}/{ts}'), true);
   assert.equal(rules.includes('match /recorridos/{recorridoId}'), true);
 });
+
+test('AndroidManifest registra BOOT_COMPLETED, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS y UI de salud en index.html', () => {
+  const manifest = fs.readFileSync(path.join(ROOT, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  assert.equal(manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED'), true);
+  assert.equal(manifest.includes('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'), true);
+  assert.equal(manifest.includes('.BootReceiver'), true);
+  assert.equal(manifest.includes('android.intent.action.BOOT_COMPLETED'), true);
+
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'www/index.html'), 'utf8');
+  assert.equal(indexHtml.includes('id="val-sync-estado"'), true);
+  assert.equal(indexHtml.includes('id="val-bateria"'), true);
+  assert.equal(indexHtml.includes('id="banner-bateria"'), true);
+});

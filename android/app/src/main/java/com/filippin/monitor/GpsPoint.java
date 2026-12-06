@@ -16,6 +16,8 @@ public final class GpsPoint {
     public final String camion;
     public final String vehiculoId;
     public final String fecha;
+    public final int batteryLevel;
+    public final boolean batteryCharging;
 
     public GpsPoint(
             long id,
@@ -31,6 +33,25 @@ public final class GpsPoint {
             String vehiculoId,
             String fecha
     ) {
+        this(id, lat, lng, accuracy, speed, hora, ts, recorridoId, sessionId, camion, vehiculoId, fecha, -1, false);
+    }
+
+    public GpsPoint(
+            long id,
+            double lat,
+            double lng,
+            float accuracy,
+            float speed,
+            String hora,
+            long ts,
+            String recorridoId,
+            String sessionId,
+            String camion,
+            String vehiculoId,
+            String fecha,
+            int batteryLevel,
+            boolean batteryCharging
+    ) {
         this.id = id;
         this.lat = lat;
         this.lng = lng;
@@ -45,5 +66,7 @@ public final class GpsPoint {
                 ? vehiculoId
                 : TrackingConfig.normalizeVehicleId(camion);
         this.fecha = fecha != null ? fecha : "";
+        this.batteryLevel = batteryLevel;
+        this.batteryCharging = batteryCharging;
     }
 }

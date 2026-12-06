@@ -153,4 +153,21 @@ public class FirestoreBatchClientTest {
         FirestoreBatchClient emuClient = new FirestoreBatchClient("http://10.0.2.2:8080");
         assertFalse(emuClient.buildCommitEndpoint().contains("?key="));
     }
+
+    @Test
+    public void buildCommitPayload_includesBatteryOnlyWhenAvailable() {
+        FirestoreBatchClient client = new FirestoreBatchClient(baseUrl);
+        List<GpsPoint> withBat = Arrays.asList(
+                new GpsPoint(1L, -37.3217, -59.1332, 6f, 2f, "20:10", 1700000001000L, "rec_bat", "sess_1", "Camión 3", "camion_3", "2026-12-05", 78, true)
+        );
+        String payloadWithBat = client.buildCommitPayload(withBat);
+        assertTrue(payloadWithBat.contains("\"batteryLevel\":{\"integerValue\":\"78\"}"));
+        assertTrue(payloadWithBat.contains("\"batteryCharging\":{\"booleanValue\":true}"));
+
+        List<GpsPoint> withoutBat = Arrays.asList(
+                new GpsPoint(2L, -37.3217, -59.1332, 6f, 2f, "20:10", 1700000002000L, "rec_nobat", "sess_1", "Camión 3", "camion_3", "2026-12-05")
+        );
+        String payloadWithoutBat = client.buildCommitPayload(withoutBat);
+        assertFalse(payloadWithoutBat.contains("batteryLevel"));
+    }
 }
