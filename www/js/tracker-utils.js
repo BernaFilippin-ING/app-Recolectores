@@ -214,3 +214,137 @@ export function formatearEstadoBateria(level, charging = false) {
   }
   return { texto, nivelClase };
 }
+
+export const TIPOS_INCIDENCIA = {
+  calle_cortada: { label: 'Calle cortada', color: '#dc2626', icono: '🚧' },
+  falla_mecanica: { label: 'Falla mecánica', color: '#ea580c', icono: '🔧' },
+  desborde: { label: 'Desborde / basural', color: '#ca8a04', icono: '🗑️' },
+  descarga_planta: { label: 'Descarga en planta', color: '#2563eb', icono: '🏭' }
+};
+
+export function evaluarAlertasOperativas(recorrido, opts = {}) {
+  const ahora = opts.ahora ?? Date.now();
+  const umbralSinSenalMs = opts.umbralSinSenalMs ?? 5 * 60 * 1000;
+  const umbralParadaMs = opts.umbralParadaMs ?? 10 * 60 * 1000;
+  const radioParadaMetros = opts.radioParadaMetros ?? 25;
+
+  if (!recorrido || recorrido.estado !== 'activo') {
+    return {
+      sinSenal: false,
+      paradaProlongada: false,
+      minutosSinSenal: 0,
+      minutosParado: 0,
+      alertas: []
+    };
+  }
+
+  const alertas = [];
+  let sinSenal = false;
+  let minutosSinSenal = 0;
+
+  const ultimoTs = recorrido.ultimaUbicacion?.ts || recorrido.inicioTimestamp || 0;
+  if (ultimoTs > 0 && ahora - ultimoTs >= umbralSinSenalMs) {
+    sinSenal = true;
+    minutosSinSenal = Math.floor((ahora - ultimoTs) / 60000);
+    alertas.push({
+      tipo: 'sin_senal',
+      severidad: 'critica',
+      texto: `Sin señal ${minutosSinSenal} min`
+    });
+  }
+
+  let paradaProlongada = false;
+  let minutosParado = 0;
+  const puntos = ordenarPuntosPorTimestamp(recorrido.puntos || []);
+
+  if (puntos.length >= 1) {
+    const ultimo = puntos[puntos.length - 1];
+    let inicioParadaTs = ultimo.ts || 0;
+    let countEstacionario = 1;
+
+    for (let i = puntos.length - 2; i >= 0; i--) {
+      const p = puntos[i];
+      if (
+        typeof p.lat === 'number' && typeof p.lng === 'number' &&
+        typeof ultimo.lat === 'number' && typeof ultimo.lng === 'number' &&
+        calcularDistanciaMetros(p.lat, p.lng, ultimo.lat, ultimo.lng) <= radioParadaMetros
+      ) {
+        inicioParadaTs = p.ts || inicioParadaTs;
+        countEstacionario++;
+      } else {
+        break;
+      }
+    }
+
+    if (inicioParadaTs > 0 && (countEstacionario >= 2 || !sinSenal)) {
+      const finParadaTs = sinSenal ? (ultimo.ts || inicioParadaTs) : Math.max(ultimo.ts || 0, ahora);
+      const duracionParadoMs = Math.max(0, finParadaTs - inicioParadaTs);
+      if (duracionParadoMs >= umbralParadaMs) {
+        paradaProlongada = true;
+        minutosParado = Math.floor(duracionParadoMs / 60000);
+        alertas.push({
+          tipo: 'parada_prolongada',
+          severidad: 'media',
+          texto: `Detenido ${minutosParado} min`
+        });
+      }
+    }
+  }
+
+  return { sinSenal, paradaProlongada, minutosSinSenal, minutosParado, alertas };
+}
+
+export function escaparCeldaCsv(valor) {
+  if (valor === null || valor === undefined) return '';
+  let str = String(valor);
+  if (/^[=+@]/.test(str) || (/^-/.test(str) && !/^-\d+(\.\d+)?$/.test(str) && str !== '--:--')) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function generarCsvRecorridos(recorridos = [], incidencias = []) {
+  const conteoInc = new Map();
+  for (const inc of incidencias) {
+    if (inc?.recorridoId) {
+      conteoInc.set(inc.recorridoId, (conteoInc.get(inc.recorridoId) || 0) + 1);
+    }
+  }
+
+  const encabezados = [
+    'Fecha', 'Camion', 'Zona', 'Chofer', 'Estado',
+    'Hora Inicio', 'Hora Fin', 'Duracion',
+    'Puntos GPS', 'Distancia Km', 'Incidencias', 'Nota'
+  ];
+  const filas = [encabezados.map(escaparCeldaCsv).join(',')];
+
+  for (const r of recorridos) {
+    const puntosArr = Array.isArray(r.puntos) ? r.puntos : [];
+    const totalPuntos = puntosArr.length || r.totalPuntos || 0;
+    const distanciaKm = r.distanciaKm !== undefined && r.distanciaKm !== null
+      ? r.distanciaKm
+      : calcularDistanciaTotalKm(puntosArr);
+    const incCount = r.id ? (conteoInc.get(r.id) || 0) : 0;
+
+    const fila = [
+      r.fecha || '',
+      r.camion || '',
+      r.zona || '',
+      r.chofer || '',
+      r.estado || '',
+      r.horaInicio || '',
+      r.horaFin || '',
+      formatTiempo(r.duracionSegundos),
+      totalPuntos,
+      distanciaKm,
+      incCount,
+      r.nota || ''
+    ];
+    filas.push(fila.map(escaparCeldaCsv).join(','));
+  }
+
+  return '\uFEFF' + filas.join('\r\n');
+}

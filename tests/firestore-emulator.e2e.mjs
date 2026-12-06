@@ -214,6 +214,58 @@ async function run() {
   const deleteRes = await requestJson(`${BASE_URL}/${DOC_PREFIX}/live_status/camion_3`, { method: 'DELETE' });
   assert.equal(deleteRes.status, 403, `Se esperaba 403 en DELETE, llegó ${deleteRes.status}`);
 
+  // 7. Verificar colección incidencias (válida, tipo inválido, detalle > 300 chars y DELETE prohibido)
+  const incId = `${recId}_1700000007000`;
+  const incOk = await requestJson(`${BASE_URL}/${DOC_PREFIX}/incidencias/${incId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        tipo: { stringValue: 'calle_cortada' },
+        etiqueta: { stringValue: 'Calle cortada' },
+        detalle: { stringValue: 'Obra vial en Av. España' },
+        recorridoId: { stringValue: recId },
+        camion: { stringValue: 'Camión 3' },
+        fecha: { stringValue: '2026-12-05' },
+        ts: { integerValue: '1700000007000' },
+        lat: { doubleValue: -37.3210 },
+        lng: { doubleValue: -59.1325 }
+      }
+    })
+  });
+  assert.equal(incOk.ok, true, `Error creando incidencia válida: ${JSON.stringify(incOk.body)}`);
+
+  const incBadTipo = await requestJson(`${BASE_URL}/${DOC_PREFIX}/incidencias/${recId}_badtipo`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        tipo: { stringValue: 'cualquier_cosa' },
+        recorridoId: { stringValue: recId },
+        camion: { stringValue: 'Camión 3' },
+        fecha: { stringValue: '2026-12-05' },
+        ts: { integerValue: '1700000008000' }
+      }
+    })
+  });
+  assert.equal(incBadTipo.status, 403, `Se esperaba 403 por tipo inválido, llegó ${incBadTipo.status}`);
+
+  const incBadDetalle = await requestJson(`${BASE_URL}/${DOC_PREFIX}/incidencias/${recId}_baddetalle`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        tipo: { stringValue: 'desborde' },
+        detalle: { stringValue: 'x'.repeat(301) },
+        recorridoId: { stringValue: recId },
+        camion: { stringValue: 'Camión 3' },
+        fecha: { stringValue: '2026-12-05' },
+        ts: { integerValue: '1700000009000' }
+      }
+    })
+  });
+  assert.equal(incBadDetalle.status, 403, `Se esperaba 403 por detalle > 300, llegó ${incBadDetalle.status}`);
+
+  const incDel = await requestJson(`${BASE_URL}/${DOC_PREFIX}/incidencias/${incId}`, { method: 'DELETE' });
+  assert.equal(incDel.status, 403, `Se esperaba 403 en DELETE de incidencias, llegó ${incDel.status}`);
+
   console.log('E2E Firestore Emulator OK: todas las aserciones pasaron.');
 }
 

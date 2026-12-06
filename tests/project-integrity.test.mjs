@@ -85,4 +85,13 @@ test('AndroidManifest registra BOOT_COMPLETED, REQUEST_IGNORE_BATTERY_OPTIMIZATI
   assert.equal(indexHtml.includes('id="val-sync-estado"'), true);
   assert.equal(indexHtml.includes('id="val-bateria"'), true);
   assert.equal(indexHtml.includes('id="banner-bateria"'), true);
+  assert.equal(indexHtml.includes('id="card-incidencias"'), true);
+
+  const supHtml = fs.readFileSync(path.join(ROOT, 'www/supervisor_1.html'), 'utf8');
+  assert.equal(supHtml.includes('id="btn-finalizar-remoto"'), true);
+  assert.equal(supHtml.includes('id="btn-exportar-csv"'), true);
+  assert.equal(supHtml.includes('id="btn-incidencias"'), true);
+
+  const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+  assert.equal(rules.includes('match /incidencias/{incidenciaId}'), true);
 });

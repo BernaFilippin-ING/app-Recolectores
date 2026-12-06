@@ -43,6 +43,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /incidencias/{incidenciaId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.tipo in ['calle_cortada', 'falla_mecanica', 'desborde', 'descarga_planta']
+        && request.resource.data.ts is int
+        && request.resource.data.ts > 0
+        && request.resource.data.camion is string
+        && request.resource.data.fecha is string
+        && request.resource.data.recorridoId is string
+        && (!('detalle' in request.resource.data)
+          || (request.resource.data.detalle is string && request.resource.data.detalle.size() <= 300))
+        && ((!('lat' in request.resource.data) && !('lng' in request.resource.data))
+          || validCoords(request.resource.data.lat, request.resource.data.lng));
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

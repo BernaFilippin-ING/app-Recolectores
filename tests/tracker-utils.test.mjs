@@ -13,6 +13,9 @@ import {
   debeGuardarPunto,
   evaluarCalidadPunto,
   formatearEstadoBateria,
+  evaluarAlertasOperativas,
+  escaparCeldaCsv,
+  generarCsvRecorridos,
   ordenarPuntosPorTimestamp
 } from '../www/js/tracker-utils.js';
 
@@ -142,4 +145,84 @@ test('formatearEstadoBateria clasifica porcentajes y carga', () => {
   assert.deepEqual(formatearEstadoBateria(10, false), { texto: '10%', nivelClase: 'critica' });
   assert.deepEqual(formatearEstadoBateria(-1, false), { texto: '--', nivelClase: 'desconocida' });
   assert.deepEqual(formatearEstadoBateria(null, false), { texto: '--', nivelClase: 'desconocida' });
+});
+
+test('evaluarAlertasOperativas detecta sin señal, parada prolongada y omite turnos no activos', () => {
+  const ahora = 1700001000000;
+
+  // Sin alertas cuando reportó hace 1 min y se está moviendo
+  const activoOk = evaluarAlertasOperativas({
+    estado: 'activo',
+    ultimaUbicacion: { lat: -37.3210, lng: -59.1325, ts: ahora - 60_000 },
+    puntos: [
+      { lat: -37.3250, lng: -59.1332, ts: ahora - 15 * 60_000 },
+      { lat: -37.3210, lng: -59.1325, ts: ahora - 60_000 }
+    ]
+  }, { ahora });
+  assert.equal(activoOk.sinSenal, false);
+  assert.equal(activoOk.paradaProlongada, false);
+  assert.equal(activoOk.alertas.length, 0);
+
+  // Sin señal >= 5 min
+  const sinSenalRes = evaluarAlertasOperativas({
+    estado: 'activo',
+    ultimaUbicacion: { lat: -37.3210, lng: -59.1325, ts: ahora - 7 * 60_000 },
+    puntos: []
+  }, { ahora });
+  assert.equal(sinSenalRes.sinSenal, true);
+  assert.equal(sinSenalRes.minutosSinSenal, 7);
+
+  // Parada prolongada >= 10 min dentro de 25m
+  const paradoRes = evaluarAlertasOperativas({
+    estado: 'activo',
+    ultimaUbicacion: { lat: -37.3217, lng: -59.1332, ts: ahora - 30_000 },
+    puntos: [
+      { lat: -37.3250, lng: -59.1332, ts: ahora - 25 * 60_000 },
+      { lat: -37.3217, lng: -59.1332, ts: ahora - 12 * 60_000 },
+      { lat: -37.32172, lng: -59.13321, ts: ahora - 30_000 }
+    ]
+  }, { ahora });
+  assert.equal(paradoRes.paradaProlongada, true);
+  assert.ok(paradoRes.minutosParado >= 12);
+
+  // Pausado o finalizado no generan alertas
+  const pausadoRes = evaluarAlertasOperativas({
+    estado: 'pausado',
+    ultimaUbicacion: { lat: -37.3217, lng: -59.1332, ts: ahora - 30 * 60_000 },
+    puntos: []
+  }, { ahora });
+  assert.equal(pausadoRes.alertas.length, 0);
+});
+
+test('escaparCeldaCsv y generarCsvRecorridos protegen fórmulas, incluyen BOM y cuentan incidencias', () => {
+  assert.equal(escaparCeldaCsv('=HYPERLINK("http://evil")'), `"'=HYPERLINK(""http://evil"")"`);
+  assert.equal(escaparCeldaCsv('--:--'), '--:--');
+  assert.equal(escaparCeldaCsv('Zona, "Norte"'), '"Zona, ""Norte"""');
+
+  const csv = generarCsvRecorridos(
+    [{
+      id: 'rec_1',
+      fecha: '2026-12-05',
+      camion: 'Camión 3',
+      zona: 'Zona Norte',
+      chofer: 'Juan, Pérez',
+      estado: 'finalizado',
+      horaInicio: '08:00',
+      horaFin: '10:30',
+      duracionSegundos: 9000,
+      totalPuntos: 120,
+      distanciaKm: 14.5,
+      nota: '=SUM(A1:A2)'
+    }],
+    [
+      { id: 'inc_1', recorridoId: 'rec_1', tipo: 'calle_cortada' },
+      { id: 'inc_2', recorridoId: 'rec_1', tipo: 'desborde' },
+      { id: 'inc_3', recorridoId: 'otro_rec', tipo: 'falla_mecanica' }
+    ]
+  );
+
+  assert.equal(csv.startsWith('\uFEFF'), true);
+  assert.equal(csv.includes('Camión 3'), true);
+  assert.equal(csv.includes('"Juan, Pérez"'), true);
+  assert.equal(csv.includes('02:30:00,120,14.5,2,\'=SUM(A1:A2)'), true);
 });

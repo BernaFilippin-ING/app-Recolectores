@@ -449,6 +449,60 @@
   .pr-item span { display: block; font-size: 10px; color: var(--texto-sec); text-transform: uppercase; margin-bottom: 2px; }
   .pr-item strong { display: block; font-size: 13px; font-family: 'DM Mono', monospace; }
 
+  .sidebar-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .sidebar-header-row .section-title { margin: 0; }
+  .btn-export-csv {
+    background: #fff;
+    border: 1px solid var(--borde);
+    color: var(--verde);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: 'DM Sans', sans-serif;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn-export-csv:hover { background: var(--verde-claro); border-color: var(--verde); }
+
+  .alertas-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .alerta-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .alerta-badge.critica { background: #fdecea; color: var(--rojo); }
+  .alerta-badge.media { background: #fff8e6; color: #b45309; }
+
+  .btn-finalizar-remoto {
+    width: 100%;
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid #f5bbb6;
+    background: #fdecea;
+    color: var(--rojo);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: none;
+  }
+  .btn-finalizar-remoto:hover { background: #fbd9d5; }
+  .btn-finalizar-remoto:disabled { opacity: 0.5; cursor: default; }
+
   /* Bottom navigation styling (mobile only) */
   .bottom-nav {
     display: none;
@@ -591,7 +645,10 @@
 <div class="layout">
   <div class="sidebar">
     <div class="sidebar-scroll">
-      <div class="section-title">Resumen del día</div>
+      <div class="sidebar-header-row">
+        <div class="section-title">Resumen del día</div>
+        <button type="button" class="btn-export-csv" id="btn-exportar-csv" onclick="exportarCSV()">Exportar CSV</button>
+      </div>
       <div class="stats-grid">
         <div class="stat-box"><div class="s-val" id="st-activos">0</div><div class="s-lab">Activos ahora</div></div>
         <div class="stat-box"><div class="s-val" id="st-total">0</div><div class="s-lab">Recorridos hoy</div></div>
@@ -612,6 +669,7 @@
     <div class="map-controls">
       <button class="map-btn" onclick="centrarMapa()">Centrar mapa</button>
       <button class="map-btn activo" id="btn-seguir" onclick="toggleSeguir()">Seguir activos</button>
+      <button class="map-btn activo" id="btn-incidencias" onclick="toggleIncidencias()">Incidencias</button>
       <button class="map-btn" id="btn-ver-todos" style="display:none; border-color:var(--verde); color:var(--verde);" onclick="mostrarTodos()">Mostrar todos</button>
       <div style="display:flex; gap:6px;">
         <button class="map-btn" style="flex:1; font-size:16px; font-weight:700; padding:4px 0; text-align:center;" onclick="zoomIn()" title="Acercar">+</button>
@@ -627,7 +685,9 @@
         <div class="pr-item"><span>Fin</span><strong id="pr-fin">--:--</strong></div>
         <div class="pr-item"><span>Duración</span><strong id="pr-duracion">--:--</strong></div>
         <div class="pr-item"><span>Puntos GPS</span><strong id="pr-puntos">0</strong></div>
+        <div class="pr-item" style="grid-column: span 2;"><span>Incidencias</span><strong id="pr-incidencias">0</strong></div>
       </div>
+      <button type="button" class="btn-finalizar-remoto" id="btn-finalizar-remoto" onclick="finalizarTurnoRemoto()">Finalizar turno</button>
     </div>
 
     <div class="leyenda">
@@ -642,6 +702,10 @@
       <div class="leyenda-item">
         <div class="leyenda-punto" style="background:#1a7a4a; border-color:#1a7a4a;"></div>
         <span>Posición actual</span>
+      </div>
+      <div class="leyenda-item">
+        <div class="leyenda-punto" style="background:#dc2626; border-color:#fff;"></div>
+        <span>Incidencia reportada</span>
       </div>
     </div>
   </div>
@@ -707,15 +771,20 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import {
     getFirestore, collection, query, where, orderBy, onSnapshot,
-    connectFirestoreEmulator, getDocs
+    connectFirestoreEmulator, getDocs, writeBatch, doc
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   import {
     normalizarVehiculoId,
     fechaLocalISO,
+    horaLocalHHMM,
     formatTiempo,
     escapeHtml,
     resolverConfigEmulador,
     formatearEstadoBateria,
+    TIPOS_INCIDENCIA,
+    evaluarAlertasOperativas,
+    generarCsvRecorridos,
+    calcularDistanciaTotalKm,
     ordenarPuntosPorTimestamp
   } from "./js/tracker-utils.js";
 
@@ -763,18 +832,22 @@
 
   let capas = {};
   let markers = {};
+  let incidenciaMarkers = [];
+  let mostrarIncidencias = true;
   let seguirActivos = true;
   let camionSeleccionado = null;
   let recorridosMeta = {};
   let liveStatusByVehiculo = {};
   let puntosPorRecorrido = {};
+  let incidenciasDia = [];
   let recorridosData = {};
   let unsubscribeRecorridos = null;
   let unsubscribeLiveStatus = null;
+  let unsubscribeIncidencias = null;
   let routeUnsubs = {};
 
-  const iconoTruck = (color) => L.divIcon({
-    html: `<div style="width:26px;height:26px;background:${color};border-radius:50%;border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
+  const iconoTruck = (color, bordeColor = '#fff') => L.divIcon({
+    html: `<div style="width:26px;height:26px;background:${color};border-radius:50%;border:3px solid ${bordeColor};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5">
         <path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/>
         <circle cx="5.5" cy="18.5" r="2"/>
@@ -785,6 +858,16 @@
     iconSize: [26, 26],
     iconAnchor: [13, 13]
   });
+
+  const iconoIncidencia = (tipo) => {
+    const info = TIPOS_INCIDENCIA[tipo] || { color: '#dc2626', icono: '!' };
+    return L.divIcon({
+      html: `<div style="width:24px;height:24px;background:${info.color};border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${info.icono}</div>`,
+      className: '',
+      iconSize: [24, 24],
+      iconAnchor: [12, 12]
+    });
+  };
 
   function formatTiempoSegundos(s) {
     return formatTiempo(s);
@@ -849,8 +932,10 @@
   function renderMapa() {
     Object.keys(capas).forEach(id => capas[id].forEach(c => mapa.removeLayer(c)));
     Object.keys(markers).forEach(id => mapa.removeLayer(markers[id]));
+    incidenciaMarkers.forEach(m => mapa.removeLayer(m));
     capas = {};
     markers = {};
+    incidenciaMarkers = [];
 
     const ids = Object.keys(recorridosData);
     
@@ -861,6 +946,7 @@
         const duracionSeg = r.duracionSegundos !== undefined && r.duracionSegundos !== null
           ? r.duracionSegundos
           : (esEstadoEnCurso(r.estado) && r.inicioTimestamp ? Math.floor((Date.now() - r.inicioTimestamp) / 1000) : null);
+        const incCount = incidenciasDia.filter(inc => inc.recorridoId === camionSeleccionado).length;
 
         document.getElementById('panel-resumen').classList.add('visible');
         document.getElementById('pr-camion').textContent = r.camion || 'Camión';
@@ -869,9 +955,12 @@
         document.getElementById('pr-fin').textContent = r.horaFin || '--:--';
         document.getElementById('pr-duracion').textContent = formatTiempoSegundos(duracionSeg);
         document.getElementById('pr-puntos').textContent = cantPuntos;
+        document.getElementById('pr-incidencias').textContent = incCount;
+        document.getElementById('btn-finalizar-remoto').style.display = esEstadoEnCurso(r.estado) ? 'block' : 'none';
     } else {
         document.getElementById('btn-ver-todos').style.display = 'none';
         document.getElementById('panel-resumen').classList.remove('visible');
+        document.getElementById('btn-finalizar-remoto').style.display = 'none';
     }
 
     ids.forEach(id => {
@@ -894,15 +983,34 @@
         }
 
         if (recorrido.ultimaUbicacion && esEstadoEnCurso(recorrido.estado)) {
+          const evalAlertas = evaluarAlertasOperativas({ ...recorrido, puntos });
+          const bordeColor = evalAlertas.sinSenal ? '#c0392b' : (evalAlertas.paradaProlongada ? '#e6a817' : '#fff');
           const batFmt = formatearEstadoBateria(recorrido.batteryLevel, recorrido.batteryCharging);
           const batHtml = batFmt.nivelClase !== 'desconocida' ? `<br>Batería: ${escapeHtml(batFmt.texto)}` : '';
-          const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}${batHtml}`;
-          const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color) })
+          const alertasHtml = evalAlertas.alertas.length
+            ? `<br><span style="color:#c0392b;font-weight:600;">⚠ ${evalAlertas.alertas.map(a => escapeHtml(a.texto)).join(' · ')}</span>`
+            : '';
+          const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}${batHtml}${alertasHtml}`;
+          const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color, bordeColor) })
             .addTo(mapa)
             .bindPopup(popupHtml);
           markers[id] = m;
         }
     });
+
+    if (mostrarIncidencias) {
+      incidenciasDia.forEach(inc => {
+        if (camionSeleccionado && inc.recorridoId !== camionSeleccionado) return;
+        if (typeof inc.lat !== 'number' || typeof inc.lng !== 'number') return;
+        const info = TIPOS_INCIDENCIA[inc.tipo] || { label: inc.etiqueta || 'Incidencia' };
+        const detalleHtml = inc.detalle ? `<br><i>${escapeHtml(inc.detalle)}</i>` : '';
+        const popup = `<b>${escapeHtml(info.label)}</b><br>${escapeHtml(inc.camion)} · ${escapeHtml(inc.hora || '--:--')}${detalleHtml}`;
+        const m = L.marker([inc.lat, inc.lng], { icon: iconoIncidencia(inc.tipo) })
+          .addTo(mapa)
+          .bindPopup(popup);
+        incidenciaMarkers.push(m);
+      });
+    }
 
     if (seguirActivos && camionSeleccionado && recorridosData[camionSeleccionado]?.ultimaUbicacion && esEstadoEnCurso(recorridosData[camionSeleccionado]?.estado)) {
         mapa.setView([recorridosData[camionSeleccionado].ultimaUbicacion.lat, recorridosData[camionSeleccionado].ultimaUbicacion.lng], mapa.getZoom());
@@ -973,6 +1081,10 @@
       const batStatHtml = batFmt.nivelClase !== 'desconocida'
         ? `<div class="camion-stat">Bat: <strong class="bat-${batFmt.nivelClase}">${escapeHtml(batFmt.texto)}</strong></div>`
         : '';
+      const evalAlertas = evaluarAlertasOperativas(r);
+      const alertasHtml = evalAlertas.alertas.length
+        ? `<div class="alertas-row">${evalAlertas.alertas.map(a => `<span class="alerta-badge ${a.severidad}">${escapeHtml(a.texto)}</span>`).join('')}</div>`
+        : '';
 
       card.innerHTML = `
         <div class="camion-header">
@@ -990,6 +1102,7 @@
           ${r.horaFin ? `<div class="camion-stat">Fin: <strong>${escapeHtml(r.horaFin)}</strong></div>` : ''}
           ${batStatHtml}
         </div>
+        ${alertasHtml}
         <div class="camion-coords">${escapeHtml(coordsTxt)}</div>
         <div class="barra-mini"><div class="barra-mini-fill" style="width:${pct}%; background:${color};"></div></div>
       `;
@@ -1214,15 +1327,26 @@
           unsubscribeLiveStatus();
           unsubscribeLiveStatus = null;
       }
+      if (unsubscribeIncidencias) {
+          unsubscribeIncidencias();
+          unsubscribeIncidencias = null;
+      }
       limpiarSuscripcionesRutas();
 
       recorridosMeta = {};
       liveStatusByVehiculo = {};
       puntosPorRecorrido = {};
+      incidenciasDia = [];
       recorridosData = {};
       camionSeleccionado = null;
       renderSidebar();
       renderMapa();
+
+      const qInc = query(collection(db, 'incidencias'), where('fecha', '==', fecha));
+      unsubscribeIncidencias = onSnapshot(qInc, (snap) => {
+        incidenciasDia = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        renderMapa();
+      });
 
       if (fecha === fechaLocalISO()) {
         unsubscribeLiveStatus = onSnapshot(collection(db, 'live_status'), (snap) => {
@@ -1290,6 +1414,78 @@
     seguirActivos = !seguirActivos;
     document.getElementById('btn-seguir').classList.toggle('activo', seguirActivos);
   };
+
+  window.toggleIncidencias = function() {
+    mostrarIncidencias = !mostrarIncidencias;
+    document.getElementById('btn-incidencias').classList.toggle('activo', mostrarIncidencias);
+    renderMapa();
+  };
+
+  window.finalizarTurnoRemoto = async function() {
+    if (!camionSeleccionado || !recorridosData[camionSeleccionado]) return;
+    const r = recorridosData[camionSeleccionado];
+    if (!esEstadoEnCurso(r.estado)) return;
+    if (!confirm(`¿Finalizar remotamente el turno de ${r.camion}?`)) return;
+
+    const btn = document.getElementById('btn-finalizar-remoto');
+    if (btn) btn.disabled = true;
+
+    try {
+      const vid = r.vehiculoId || normalizarVehiculoId(r.camion);
+      const pts = ordenarPuntosPorTimestamp(r.puntos || []);
+      const totalPuntos = pts.length || r.totalPuntos || 0;
+      const distanciaKm = calcularDistanciaTotalKm(pts);
+      const duracionSegundos = r.inicioTimestamp
+        ? Math.max(0, Math.floor((Date.now() - r.inicioTimestamp) / 1000))
+        : (r.duracionSegundos || 0);
+      const horaFin = horaLocalHHMM(new Date());
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'recorridos', camionSeleccionado), {
+        estado: 'finalizado',
+        horaFin,
+        duracionSegundos,
+        totalPuntos,
+        distanciaKm,
+        nota: 'Finalizado remotamente por el supervisor'
+      });
+      batch.set(doc(db, 'live_status', vid), {
+        estado: 'finalizado',
+        horaFin,
+        recorridoId: camionSeleccionado
+      }, { merge: true });
+      await batch.commit();
+    } catch (e) {
+      alert('No se pudo finalizar remotamente: ' + (e.message || e));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.exportarCSV = function() {
+    const lista = Object.entries(recorridosData).map(([id, data]) => ({ id, ...data }));
+    if (lista.length === 0) {
+      alert('No hay recorridos para exportar en esta fecha.');
+      return;
+    }
+    const csv = generarCsvRecorridos(lista, incidenciasDia);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reporte_recorridos_${fechaFiltro}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  setInterval(() => {
+    if (fechaFiltro === fechaLocalISO()) {
+      renderSidebar();
+      renderMapa();
+    }
+  }, 30000);
 
   setInterval(() => {
     const d = new Date();
