@@ -94,4 +94,25 @@ test('AndroidManifest registra BOOT_COMPLETED, REQUEST_IGNORE_BATTERY_OPTIMIZATI
 
   const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
   assert.equal(rules.includes('match /incidencias/{incidenciaId}'), true);
+  assert.equal(rules.includes('match /config/{configId}'), true);
+  assert.equal(supHtml.includes('id="btn-config-flota"'), true);
+  assert.equal(supHtml.includes('id="modal-flota"'), true);
+
+  // Verificar eliminación de consulta compuesta rota sobre subcolección dinámica rutas_historial/{vid}/{fecha}
+  assert.equal(indexHtml.includes("where('recorridoId'"), false, 'index.html no debe usar where(recorridoId) con orderBy(ts) en subcolección dinámica');
+  assert.equal(supHtml.includes("where('recorridoId'"), false, 'supervisor_1.html no debe usar where(recorridoId) con orderBy(ts) en subcolección dinámica');
+});
+
+test('plugin sin usar eliminado y firestore.indexes.json configurado', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal('@capacitor-community/background-geolocation' in (pkg.dependencies || {}), false);
+
+  const capPlugins = JSON.parse(fs.readFileSync(path.join(ROOT, 'android/app/src/main/assets/capacitor.plugins.json'), 'utf8'));
+  assert.equal(capPlugins.some((p) => p.pkg === '@capacitor-community/background-geolocation'), false);
+
+  const firebaseCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8'));
+  assert.equal(firebaseCfg.firestore?.indexes, 'firestore.indexes.json');
+
+  const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8'));
+  assert.ok(Array.isArray(indexes.indexes) && indexes.indexes.length >= 3);
 });

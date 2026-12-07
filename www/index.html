@@ -604,6 +604,8 @@
     evaluarCalidadPunto,
     formatearEstadoBateria,
     TIPOS_INCIDENCIA,
+    FLOTA_DEFAULT,
+    normalizarConfigFlota,
     ordenarPuntosPorTimestamp
   } from "./js/tracker-utils.js";
 
@@ -638,7 +640,9 @@
 
   const OFFLINE_QUEUE_KEY = 'offline_gps_queue_v1';
   const OFFLINE_INCIDENCIAS_KEY = 'offline_incidencias_queue_v1';
+  const FLOTA_CACHE_KEY = 'flota_config_cache_v1';
   const BATCH_SIZE = 50;
+  let flotaConfig = normalizarConfigFlota(FLOTA_DEFAULT);
 
   let recorridoId = null;
   let recorridoFecha = null;
@@ -996,7 +1000,75 @@
     document.getElementById('coords-box').textContent = `${latStr}, ${lngStr}${precStr}`;
   }
 
+  function leerFlotaCache() {
+    try {
+      const raw = localStorage.getItem(FLOTA_CACHE_KEY);
+      return raw ? normalizarConfigFlota(JSON.parse(raw)) : normalizarConfigFlota(FLOTA_DEFAULT);
+    } catch {
+      return normalizarConfigFlota(FLOTA_DEFAULT);
+    }
+  }
+
+  function aplicarConfigFlotaSelects(config) {
+    flotaConfig = normalizarConfigFlota(config);
+    const selCamion = document.getElementById('sel-camion');
+    const selZona = document.getElementById('sel-zona');
+    const prevCamion = selCamion.value;
+    const prevZona = selZona.value;
+
+    const activos = flotaConfig.camiones.filter(c => c.activo !== false);
+    const listaCamiones = activos.length ? activos : flotaConfig.camiones;
+    selCamion.innerHTML = '';
+    listaCamiones.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c.nombre;
+      opt.textContent = c.nombre;
+      selCamion.appendChild(opt);
+    });
+    if (prevCamion && [...selCamion.options].some(o => o.value === prevCamion)) {
+      selCamion.value = prevCamion;
+    } else if ([...selCamion.options].some(o => o.value === 'Camión 3')) {
+      selCamion.value = 'Camión 3';
+    }
+
+    selZona.innerHTML = '';
+    flotaConfig.zonas.forEach((z) => {
+      const opt = document.createElement('option');
+      opt.value = z;
+      opt.textContent = z;
+      selZona.appendChild(opt);
+    });
+    if (prevZona && [...selZona.options].some(o => o.value === prevZona)) {
+      selZona.value = prevZona;
+    }
+  }
+
+  function asegurarOpcionSelect(selectEl, valor) {
+    if (!valor) return;
+    const existe = [...selectEl.options].some(o => o.value === valor);
+    if (!existe) {
+      const opt = document.createElement('option');
+      opt.value = valor;
+      opt.textContent = valor;
+      selectEl.appendChild(opt);
+    }
+    selectEl.value = valor;
+  }
+
+  function iniciarSuscripcionFlota() {
+    aplicarConfigFlotaSelects(leerFlotaCache());
+    onSnapshot(doc(db, 'config', 'flota'), (snap) => {
+      if (!snap.exists()) return;
+      const normalizada = normalizarConfigFlota(snap.data());
+      try {
+        localStorage.setItem(FLOTA_CACHE_KEY, JSON.stringify(normalizada));
+      } catch {}
+      aplicarConfigFlotaSelects(normalizada);
+    }, () => {});
+  }
+
   window.addEventListener('DOMContentLoaded', async () => {
+    iniciarSuscripcionFlota();
     sincronizarColaWeb();
     sincronizarIncidenciasOffline();
     actualizarTelemetriaSalud();
@@ -1081,8 +1153,8 @@
     puntosCapturadosLocales = [];
     ultimoPuntoWeb = data.ultimaUbicacion || null;
 
-    document.getElementById('sel-camion').value = data.camion;
-    document.getElementById('sel-zona').value = data.zona;
+    asegurarOpcionSelect(document.getElementById('sel-camion'), data.camion);
+    asegurarOpcionSelect(document.getElementById('sel-zona'), data.zona);
     if(data.chofer && data.chofer !== 'Sin especificar') document.getElementById('inp-chofer').value = data.chofer;
 
     if (pausado) {
@@ -1291,7 +1363,7 @@
     const q = query(
         collection(db, 'recorridos'), 
         where('camion', '==', camion), 
-        where('estado', '==', 'activo')
+        where('estado', 'in', ['activo', 'pausado'])
     );
 
     try {
@@ -1464,17 +1536,18 @@
     try {
       const qPts = query(
         collection(db, 'rutas_historial', vidFinal, fechaFinal),
-        where('recorridoId', '==', recIdFinal),
         orderBy('ts', 'asc')
       );
       const snapPts = await getDocs(qPts);
-      if (!snapPts.empty) {
-        const ptsFirestore = snapPts.docs.map(d => d.data());
+      const ptsFirestore = snapPts.docs
+        .map(d => d.data())
+        .filter(p => !p.recorridoId || p.recorridoId === recIdFinal);
+      if (ptsFirestore.length > 0) {
         totalPuntos = ptsFirestore.length;
         distanciaKm = calcularDistanciaTotalKm(ptsFirestore);
       }
     } catch (e) {
-      // Si está sin conexión o sin índice compuesto, usa los puntos locales capturados
+      // Si está sin conexión, usa los puntos locales capturados
     }
 
     const horaFin = horaActual();

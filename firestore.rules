@@ -58,6 +58,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /config/{configId} {
+      allow read: if configId == 'flota';
+      allow create, update: if configId == 'flota'
+        && request.resource.data.camiones is list
+        && request.resource.data.camiones.size() > 0
+        && request.resource.data.camiones.size() <= 50
+        && request.resource.data.zonas is list
+        && request.resource.data.zonas.size() > 0
+        && request.resource.data.zonas.size() <= 50;
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

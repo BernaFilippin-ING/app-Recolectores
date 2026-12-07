@@ -348,3 +348,98 @@ export function generarCsvRecorridos(recorridos = [], incidencias = []) {
 
   return '\uFEFF' + filas.join('\r\n');
 }
+
+export const PALETA_COLORES_FLOTA = [
+  '#1a7a4a',
+  '#2563eb',
+  '#9333ea',
+  '#ea580c',
+  '#0891b2',
+  '#db2777',
+  '#65a30d',
+  '#4f46e5'
+];
+
+export const FLOTA_DEFAULT = {
+  camiones: [
+    { nombre: 'Camión 1', color: '#1a7a4a', activo: true },
+    { nombre: 'Camión 2', color: '#2563eb', activo: true },
+    { nombre: 'Camión 3', color: '#9333ea', activo: true },
+    { nombre: 'Camión 4', color: '#ea580c', activo: true },
+    { nombre: 'Camión 5', color: '#0891b2', activo: true }
+  ],
+  zonas: ['Zona Norte', 'Zona Sur', 'Zona Centro', 'Zona Este', 'Zona Oeste']
+};
+
+export function normalizarConfigFlota(raw) {
+  const camionesOut = [];
+  const camionesVistos = new Set();
+  const rawCamiones = Array.isArray(raw?.camiones) ? raw.camiones : [];
+
+  for (const item of rawCamiones) {
+    const nombreRaw = typeof item === 'string' ? item : item?.nombre;
+    if (typeof nombreRaw !== 'string') continue;
+    const nombre = nombreRaw.trim();
+    if (!nombre) continue;
+
+    const key = normalizarVehiculoId(nombre);
+    if (camionesVistos.has(key)) continue;
+    camionesVistos.add(key);
+
+    const colorRaw = typeof item === 'object' && item !== null ? item.color : null;
+    const color = (typeof colorRaw === 'string' && /^#[0-9a-fA-F]{6}$/.test(colorRaw.trim()))
+      ? colorRaw.trim().toLowerCase()
+      : PALETA_COLORES_FLOTA[camionesOut.length % PALETA_COLORES_FLOTA.length];
+    const activo = typeof item === 'object' && item !== null ? item.activo !== false : true;
+
+    camionesOut.push({ nombre, color, activo });
+  }
+
+  const zonasOut = [];
+  const zonasVistas = new Set();
+  const rawZonas = Array.isArray(raw?.zonas) ? raw.zonas : [];
+
+  for (const z of rawZonas) {
+    if (typeof z !== 'string') continue;
+    const zona = z.trim();
+    if (!zona) continue;
+    const key = zona.toLowerCase();
+    if (zonasVistas.has(key)) continue;
+    zonasVistas.add(key);
+    zonasOut.push(zona);
+  }
+
+  return {
+    camiones: camionesOut.length > 0
+      ? camionesOut
+      : FLOTA_DEFAULT.camiones.map((c) => ({ ...c })),
+    zonas: zonasOut.length > 0
+      ? zonasOut
+      : [...FLOTA_DEFAULT.zonas]
+  };
+}
+
+export function obtenerColorCamion(camion, camionesConfig = FLOTA_DEFAULT.camiones) {
+  if (typeof camion !== 'string' || !camion.trim()) {
+    return '#6b7280';
+  }
+  const lista = Array.isArray(camionesConfig) ? camionesConfig : FLOTA_DEFAULT.camiones;
+  const targetId = normalizarVehiculoId(camion);
+
+  for (const item of lista) {
+    const nombre = typeof item === 'string' ? item : item?.nombre;
+    if (!nombre) continue;
+    if (nombre === camion || normalizarVehiculoId(nombre) === targetId) {
+      if (typeof item === 'object' && item?.color && /^#[0-9a-fA-F]{6}$/.test(item.color)) {
+        return item.color;
+      }
+      break;
+    }
+  }
+
+  let hash = 0;
+  for (let i = 0; i < targetId.length; i++) {
+    hash = (hash * 31 + targetId.charCodeAt(i)) >>> 0;
+  }
+  return PALETA_COLORES_FLOTA[hash % PALETA_COLORES_FLOTA.length];
+}

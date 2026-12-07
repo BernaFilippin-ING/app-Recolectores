@@ -503,6 +503,82 @@
   .btn-finalizar-remoto:hover { background: #fbd9d5; }
   .btn-finalizar-remoto:disabled { opacity: 0.5; cursor: default; }
 
+  .btn-flota-header {
+    background: var(--gris-claro);
+    border: 1px solid var(--borde);
+    color: var(--texto);
+    border-radius: 10px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: 'DM Sans', sans-serif;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn-flota-header:hover { background: var(--verde-claro); border-color: var(--verde); color: var(--verde); }
+
+  .flota-body {
+    padding: 16px 20px;
+    max-height: 62vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .flota-sec-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--texto-sec);
+    margin-bottom: 6px;
+  }
+  .flota-list { display: flex; flex-direction: column; gap: 6px; }
+  .flota-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--fondo);
+    border: 1px solid var(--borde);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .flota-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .flota-color-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .flota-mini-btn {
+    border: 1px solid var(--borde);
+    background: #fff;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+  }
+  .flota-add-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    align-items: center;
+  }
+  .flota-add-row input[type=text] {
+    flex: 1;
+    padding: 7px 10px;
+    border: 1px solid var(--borde);
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: 'DM Sans', sans-serif;
+  }
+  .flota-add-row input[type=color] {
+    width: 34px;
+    height: 32px;
+    border: 1px solid var(--borde);
+    border-radius: 6px;
+    padding: 2px;
+    background: #fff;
+    cursor: pointer;
+  }
+
   /* Bottom navigation styling (mobile only) */
   .bottom-nav {
     display: none;
@@ -637,6 +713,7 @@
     </div>
   </div>
   <div class="header-right">
+    <button type="button" class="btn-flota-header" id="btn-config-flota" onclick="abrirModalFlota()">Flota</button>
     <div class="live-badge"><span class="live-dot"></span> En vivo</div>
     <span id="hora-live" style="font-size:13px; font-family:'DM Mono',monospace; color:var(--texto-sec);">--:--</span>
   </div>
@@ -766,12 +843,48 @@
   </div>
 </div>
 
+<!-- Fleet Config Modal -->
+<div class="cal-overlay" id="modal-flota">
+  <div class="cal-card" style="width:420px;">
+    <div class="cal-header">
+      <div class="cal-header-top">
+        <span class="cal-header-title">Configuración dinámica</span>
+        <button class="cal-header-close" onclick="cerrarModalFlota()">&times;</button>
+      </div>
+      <div class="cal-header-fecha" style="font-size:18px;">Camiones y Zonas</div>
+    </div>
+    <div class="flota-body">
+      <div>
+        <div class="flota-sec-title">Camiones registrados</div>
+        <div class="flota-list" id="flota-camiones-list"></div>
+        <div class="flota-add-row">
+          <input type="text" id="inp-nuevo-camion" maxlength="40" placeholder="Ej. Camión 6" />
+          <input type="color" id="inp-nuevo-camion-color" value="#db2777" title="Color en el mapa" />
+          <button type="button" class="btn-export-csv" onclick="agregarCamionFlota()">Agregar</button>
+        </div>
+      </div>
+      <div>
+        <div class="flota-sec-title">Zonas de recolección</div>
+        <div class="flota-list" id="flota-zonas-list"></div>
+        <div class="flota-add-row">
+          <input type="text" id="inp-nueva-zona" maxlength="40" placeholder="Ej. Zona Rural" />
+          <button type="button" class="btn-export-csv" onclick="agregarZonaFlota()">Agregar</button>
+        </div>
+      </div>
+    </div>
+    <div class="cal-footer">
+      <button type="button" class="flota-mini-btn" onclick="cerrarModalFlota()">Cancelar</button>
+      <button type="button" class="cal-today-btn" id="btn-guardar-flota" onclick="guardarFlotaConfig()">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import {
     getFirestore, collection, query, where, orderBy, onSnapshot,
-    connectFirestoreEmulator, getDocs, writeBatch, doc
+    connectFirestoreEmulator, getDocs, writeBatch, doc, setDoc
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   import {
     normalizarVehiculoId,
@@ -785,6 +898,10 @@
     evaluarAlertasOperativas,
     generarCsvRecorridos,
     calcularDistanciaTotalKm,
+    FLOTA_DEFAULT,
+    PALETA_COLORES_FLOTA,
+    normalizarConfigFlota,
+    obtenerColorCamion,
     ordenarPuntosPorTimestamp
   } from "./js/tracker-utils.js";
 
@@ -821,14 +938,18 @@
   window.zoomIn = function() { mapa.zoomIn(); };
   window.zoomOut = function() { mapa.zoomOut(); };
 
-  const truckColors = {
-      'Camión 1': '#1a7a4a',
-      'Camión 2': '#2563eb',
-      'Camión 3': '#9333ea',
-      'Camión 4': '#ea580c',
-      'Camión 5': '#0891b2'
-  };
-  function getColor(camion) { return truckColors[camion] || '#6b7280'; }
+  let flotaConfig = normalizarConfigFlota(FLOTA_DEFAULT);
+  let flotaDraft = normalizarConfigFlota(FLOTA_DEFAULT);
+  function getColor(camion) {
+    return obtenerColorCamion(camion, flotaConfig.camiones);
+  }
+
+  onSnapshot(doc(db, 'config', 'flota'), (snap) => {
+    if (!snap.exists()) return;
+    flotaConfig = normalizarConfigFlota(snap.data());
+    renderSidebar();
+    renderMapa();
+  }, () => {});
 
   let capas = {};
   let markers = {};
@@ -1282,23 +1403,12 @@
     const vid = meta.vehiculoId || normalizarVehiculoId(meta.camion);
     const fecha = meta.fecha || fechaFiltro;
     try {
-      const qPts = query(
-        collection(db, 'rutas_historial', vid, fecha),
-        where('recorridoId', '==', recId),
-        orderBy('ts', 'asc')
-      );
-      const snap = await getDocs(qPts);
-      puntosPorRecorrido[recId] = snap.docs.map(d => d.data());
-    } catch (e) {
-      // Fallback si falta índice compuesto: leer subcolección del día y filtrar en cliente
-      try {
-        const snapAll = await getDocs(query(collection(db, 'rutas_historial', vid, fecha), orderBy('ts', 'asc')));
-        puntosPorRecorrido[recId] = snapAll.docs
-          .map(d => d.data())
-          .filter(p => !p.recorridoId || p.recorridoId === recId);
-      } catch {
-        puntosPorRecorrido[recId] = meta.puntos || [];
-      }
+      const snapAll = await getDocs(query(collection(db, 'rutas_historial', vid, fecha), orderBy('ts', 'asc')));
+      puntosPorRecorrido[recId] = snapAll.docs
+        .map(d => d.data())
+        .filter(p => !p.recorridoId || p.recorridoId === recId);
+    } catch {
+      puntosPorRecorrido[recId] = meta.puntos || [];
     }
   }
 
@@ -1478,6 +1588,110 @@
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  function renderModalFlota() {
+    const cList = document.getElementById('flota-camiones-list');
+    cList.innerHTML = '';
+    flotaDraft.camiones.forEach((c, idx) => {
+      const row = document.createElement('div');
+      row.className = 'flota-item';
+      row.innerHTML = `
+        <div class="flota-item-left">
+          <span class="flota-color-dot" style="background:${escapeHtml(c.color)}"></span>
+          <span style="${c.activo === false ? 'text-decoration:line-through;opacity:0.6;' : ''}">${escapeHtml(c.nombre)}</span>
+        </div>
+        <button type="button" class="flota-mini-btn" onclick="toggleCamionFlota(${idx})">${c.activo === false ? 'Activar' : 'Desactivar'}</button>
+      `;
+      cList.appendChild(row);
+    });
+
+    const zList = document.getElementById('flota-zonas-list');
+    zList.innerHTML = '';
+    flotaDraft.zonas.forEach((z, idx) => {
+      const row = document.createElement('div');
+      row.className = 'flota-item';
+      row.innerHTML = `
+        <span>${escapeHtml(z)}</span>
+        <button type="button" class="flota-mini-btn" onclick="quitarZonaFlota(${idx})">Quitar</button>
+      `;
+      zList.appendChild(row);
+    });
+  }
+
+  window.abrirModalFlota = function() {
+    flotaDraft = normalizarConfigFlota(flotaConfig);
+    renderModalFlota();
+    document.getElementById('modal-flota').classList.add('visible');
+  };
+
+  window.cerrarModalFlota = function() {
+    document.getElementById('modal-flota').classList.remove('visible');
+  };
+
+  document.getElementById('modal-flota').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) cerrarModalFlota();
+  });
+
+  window.toggleCamionFlota = function(idx) {
+    if (!flotaDraft.camiones[idx]) return;
+    flotaDraft.camiones[idx].activo = flotaDraft.camiones[idx].activo === false;
+    renderModalFlota();
+  };
+
+  window.agregarCamionFlota = function() {
+    const inpNombre = document.getElementById('inp-nuevo-camion');
+    const inpColor = document.getElementById('inp-nuevo-camion-color');
+    const nombre = inpNombre.value.trim();
+    if (!nombre) return;
+    flotaDraft = normalizarConfigFlota({
+      camiones: [...flotaDraft.camiones, { nombre, color: inpColor.value, activo: true }],
+      zonas: flotaDraft.zonas
+    });
+    inpNombre.value = '';
+    inpColor.value = PALETA_COLORES_FLOTA[flotaDraft.camiones.length % PALETA_COLORES_FLOTA.length];
+    renderModalFlota();
+  };
+
+  window.quitarZonaFlota = function(idx) {
+    if (flotaDraft.zonas.length <= 1) {
+      alert('Debe quedar al menos una zona activa.');
+      return;
+    }
+    flotaDraft.zonas.splice(idx, 1);
+    renderModalFlota();
+  };
+
+  window.agregarZonaFlota = function() {
+    const inpZona = document.getElementById('inp-nueva-zona');
+    const zona = inpZona.value.trim();
+    if (!zona) return;
+    flotaDraft = normalizarConfigFlota({
+      camiones: flotaDraft.camiones,
+      zonas: [...flotaDraft.zonas, zona]
+    });
+    inpZona.value = '';
+    renderModalFlota();
+  };
+
+  window.guardarFlotaConfig = async function() {
+    const btn = document.getElementById('btn-guardar-flota');
+    if (btn) btn.disabled = true;
+    try {
+      const payload = normalizarConfigFlota(flotaDraft);
+      await setDoc(doc(db, 'config', 'flota'), {
+        ...payload,
+        actualizadoEn: Date.now()
+      });
+      flotaConfig = payload;
+      cerrarModalFlota();
+      renderSidebar();
+      renderMapa();
+    } catch (e) {
+      alert('Error guardando configuración de flota: ' + (e.message || e));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   };
 
   setInterval(() => {

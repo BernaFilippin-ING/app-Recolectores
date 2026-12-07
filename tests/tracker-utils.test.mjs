@@ -16,6 +16,9 @@ import {
   evaluarAlertasOperativas,
   escaparCeldaCsv,
   generarCsvRecorridos,
+  FLOTA_DEFAULT,
+  normalizarConfigFlota,
+  obtenerColorCamion,
   ordenarPuntosPorTimestamp
 } from '../www/js/tracker-utils.js';
 
@@ -225,4 +228,41 @@ test('escaparCeldaCsv y generarCsvRecorridos protegen fórmulas, incluyen BOM y 
   assert.equal(csv.includes('Camión 3'), true);
   assert.equal(csv.includes('"Juan, Pérez"'), true);
   assert.equal(csv.includes('02:30:00,120,14.5,2,\'=SUM(A1:A2)'), true);
+});
+
+test('normalizarConfigFlota normaliza, deduplica y aplica fallback', () => {
+  const cfg = normalizarConfigFlota({
+    camiones: [
+      { nombre: ' Camión 6 ', color: '#AA11BB', activo: true },
+      { nombre: 'camion 6', color: '#000000', activo: false }, // duplicado por id normalizado
+      { nombre: 'Camión 7', color: 'invalido', activo: false },
+      '  '
+    ],
+    zonas: [' Zona Sur ', 'zona sur', 'Zona Rural', '']
+  });
+
+  assert.equal(cfg.camiones.length, 2);
+  assert.deepEqual(cfg.camiones[0], { nombre: 'Camión 6', color: '#aa11bb', activo: true });
+  assert.equal(cfg.camiones[1].nombre, 'Camión 7');
+  assert.equal(cfg.camiones[1].activo, false);
+  assert.match(cfg.camiones[1].color, /^#[0-9a-f]{6}$/);
+  assert.deepEqual(cfg.zonas, ['Zona Sur', 'Zona Rural']);
+
+  const fallback = normalizarConfigFlota(null);
+  assert.equal(fallback.camiones.length, FLOTA_DEFAULT.camiones.length);
+  assert.deepEqual(fallback.zonas, FLOTA_DEFAULT.zonas);
+});
+
+test('obtenerColorCamion busca coincidencia exacta, sin tildes y fallback determinístico', () => {
+  const flota = [
+    { nombre: 'Camión 3', color: '#9333ea', activo: true }
+  ];
+  assert.equal(obtenerColorCamion('Camión 3', flota), '#9333ea');
+  assert.equal(obtenerColorCamion('camion 3', flota), '#9333ea');
+  assert.equal(obtenerColorCamion('', flota), '#6b7280');
+
+  const c1 = obtenerColorCamion('Camión Extra 9', flota);
+  const c2 = obtenerColorCamion('Camión Extra 9', flota);
+  assert.equal(c1, c2);
+  assert.match(c1, /^#[0-9a-f]{6}$/);
 });

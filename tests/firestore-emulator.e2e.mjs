@@ -266,6 +266,65 @@ async function run() {
   const incDel = await requestJson(`${BASE_URL}/${DOC_PREFIX}/incidencias/${incId}`, { method: 'DELETE' });
   assert.equal(incDel.status, 403, `Se esperaba 403 en DELETE de incidencias, llegó ${incDel.status}`);
 
+  // 8. Verificar colección config/flota (escritura/lectura válida, otro doc rechazado, lista vacía rechazada, DELETE prohibido)
+  const flotaOk = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        camiones: {
+          arrayValue: {
+            values: [
+              {
+                mapValue: {
+                  fields: {
+                    nombre: { stringValue: 'Camión 1' },
+                    color: { stringValue: '#1a7a4a' },
+                    activo: { booleanValue: true }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        zonas: {
+          arrayValue: {
+            values: [{ stringValue: 'Zona Norte' }]
+          }
+        }
+      }
+    })
+  });
+  assert.equal(flotaOk.ok, true, `Error guardando config/flota: ${JSON.stringify(flotaOk.body)}`);
+
+  const flotaRead = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`);
+  assert.equal(flotaRead.ok, true);
+  assert.equal(flotaRead.body.fields.zonas.arrayValue.values[0].stringValue, 'Zona Norte');
+
+  const configOtro = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/otro_doc`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        camiones: { arrayValue: { values: [{ stringValue: 'X' }] } },
+        zonas: { arrayValue: { values: [{ stringValue: 'Y' }] } }
+      }
+    })
+  });
+  assert.equal(configOtro.status, 403, `Se esperaba 403 en config/otro_doc, llegó ${configOtro.status}`);
+
+  const flotaVacia = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        camiones: { arrayValue: { values: [] } },
+        zonas: { arrayValue: { values: [{ stringValue: 'Zona Norte' }] } }
+      }
+    })
+  });
+  assert.equal(flotaVacia.status, 403, `Se esperaba 403 para camiones vacío, llegó ${flotaVacia.status}`);
+
+  const flotaDel = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, { method: 'DELETE' });
+  assert.equal(flotaDel.status, 403, `Se esperaba 403 en DELETE de config/flota, llegó ${flotaDel.status}`);
+
   console.log('E2E Firestore Emulator OK: todas las aserciones pasaron.');
 }
 
