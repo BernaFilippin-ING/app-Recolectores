@@ -115,4 +115,13 @@ test('plugin sin usar eliminado y firestore.indexes.json configurado', () => {
 
   const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8'));
   assert.ok(Array.isArray(indexes.indexes) && indexes.indexes.length >= 3);
+
+  const mainActivity = fs.readFileSync(
+    path.join(ROOT, 'android/app/src/main/java/com/filippin/monitor/MainActivity.java'),
+    'utf8'
+  );
+  const regIdx = mainActivity.indexOf('registerPlugin(TrackingPlugin.class)');
+  const superIdx = mainActivity.indexOf('super.onCreate(savedInstanceState)');
+  assert.ok(regIdx > 0 && superIdx > 0 && regIdx < superIdx,
+    'registerPlugin(TrackingPlugin.class) debe invocarse ANTES de super.onCreate(savedInstanceState)');
 });
