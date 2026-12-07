@@ -97,6 +97,8 @@ test('AndroidManifest registra BOOT_COMPLETED, REQUEST_IGNORE_BATTERY_OPTIMIZATI
   assert.equal(rules.includes('match /config/{configId}'), true);
   assert.equal(supHtml.includes('id="btn-config-flota"'), true);
   assert.equal(supHtml.includes('id="modal-flota"'), true);
+  assert.equal(supHtml.includes('Configuración dinámica'), false, 'El modal de flota debe titularse solo "Configuración"');
+  assert.equal(supHtml.includes('eliminarCamionFlota('), true, 'El modal debe incluir botón para eliminar camiones');
 
   // Verificar eliminación de consulta compuesta rota sobre subcolección dinámica rutas_historial/{vid}/{fecha}
   assert.equal(indexHtml.includes("where('recorridoId'"), false, 'index.html no debe usar where(recorridoId) con orderBy(ts) en subcolección dinámica');

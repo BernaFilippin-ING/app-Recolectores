@@ -537,24 +537,53 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     background: var(--fondo);
     border: 1px solid var(--borde);
-    border-radius: 8px;
-    padding: 6px 10px;
+    border-radius: 10px;
+    padding: 8px 10px;
     font-size: 13px;
+    transition: border-color 0.15s, background 0.15s;
   }
-  .flota-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .flota-color-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .flota-item:hover { border-color: #d1d5db; background: #fff; }
+  .flota-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .flota-item-name {
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .flota-color-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,0.08); }
+  .flota-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .flota-mini-btn {
     border: 1px solid var(--borde);
     background: #fff;
-    border-radius: 6px;
-    padding: 3px 8px;
+    color: var(--texto);
+    border-radius: 7px;
+    padding: 4px 9px;
     font-size: 11px;
+    font-weight: 500;
     cursor: pointer;
     font-family: 'DM Sans', sans-serif;
+    transition: background 0.15s, border-color 0.15s;
   }
+  .flota-mini-btn:hover { background: var(--gris-claro); border-color: #d1d5db; }
+  .flota-del-btn {
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: var(--rojo);
+    border-radius: 7px;
+    width: 28px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  }
+  .flota-del-btn:hover { background: #fee2e2; border-color: #fca5a5; }
+  .flota-del-btn:active { transform: scale(0.95); }
+  .flota-del-btn svg { width: 14px; height: 14px; }
   .flota-add-row {
     display: flex;
     gap: 6px;
@@ -848,7 +877,7 @@
   <div class="cal-card" style="width:420px;">
     <div class="cal-header">
       <div class="cal-header-top">
-        <span class="cal-header-title">Configuración dinámica</span>
+        <span class="cal-header-title">Configuración</span>
         <button class="cal-header-close" onclick="cerrarModalFlota()">&times;</button>
       </div>
       <div class="cal-header-fecha" style="font-size:18px;">Camiones y Zonas</div>
@@ -1599,9 +1628,20 @@
       row.innerHTML = `
         <div class="flota-item-left">
           <span class="flota-color-dot" style="background:${escapeHtml(c.color)}"></span>
-          <span style="${c.activo === false ? 'text-decoration:line-through;opacity:0.6;' : ''}">${escapeHtml(c.nombre)}</span>
+          <span class="flota-item-name" style="${c.activo === false ? 'text-decoration:line-through;opacity:0.6;' : ''}">${escapeHtml(c.nombre)}</span>
         </div>
-        <button type="button" class="flota-mini-btn" onclick="toggleCamionFlota(${idx})">${c.activo === false ? 'Activar' : 'Desactivar'}</button>
+        <div class="flota-actions">
+          <button type="button" class="flota-mini-btn" onclick="toggleCamionFlota(${idx})">${c.activo === false ? 'Activar' : 'Desactivar'}</button>
+          <button type="button" class="flota-del-btn" onclick="eliminarCamionFlota(${idx})" title="Eliminar camión" aria-label="Eliminar ${escapeHtml(c.nombre)}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              <path d="M10 11v6"/>
+              <path d="M14 11v6"/>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+            </svg>
+          </button>
+        </div>
       `;
       cList.appendChild(row);
     });
@@ -1612,8 +1652,16 @@
       const row = document.createElement('div');
       row.className = 'flota-item';
       row.innerHTML = `
-        <span>${escapeHtml(z)}</span>
-        <button type="button" class="flota-mini-btn" onclick="quitarZonaFlota(${idx})">Quitar</button>
+        <span class="flota-item-name">${escapeHtml(z)}</span>
+        <button type="button" class="flota-del-btn" onclick="quitarZonaFlota(${idx})" title="Eliminar zona" aria-label="Eliminar ${escapeHtml(z)}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+            <path d="M10 11v6"/>
+            <path d="M14 11v6"/>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+          </svg>
+        </button>
       `;
       zList.appendChild(row);
     });
@@ -1636,6 +1684,16 @@
   window.toggleCamionFlota = function(idx) {
     if (!flotaDraft.camiones[idx]) return;
     flotaDraft.camiones[idx].activo = flotaDraft.camiones[idx].activo === false;
+    renderModalFlota();
+  };
+
+  window.eliminarCamionFlota = function(idx) {
+    if (!flotaDraft.camiones[idx]) return;
+    if (flotaDraft.camiones.length <= 1) {
+      alert('Debe quedar al menos un camión registrado.');
+      return;
+    }
+    flotaDraft.camiones.splice(idx, 1);
     renderModalFlota();
   };
 
