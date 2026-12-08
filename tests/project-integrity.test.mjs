@@ -97,6 +97,11 @@ test('AndroidManifest registra BOOT_COMPLETED, REQUEST_IGNORE_BATTERY_OPTIMIZATI
   assert.equal(rules.includes('match /config/{configId}'), true);
   assert.equal(supHtml.includes('id="btn-config-flota"'), true);
   assert.equal(supHtml.includes('id="modal-flota"'), true);
+  assert.equal(supHtml.includes('id="timeline-bar"'), true);
+  assert.equal(supHtml.includes('id="btn-tl-play"'), true);
+  assert.equal(supHtml.includes('id="btn-tl-speed"'), true);
+  assert.equal(supHtml.includes('id="inp-tl-slider"'), true);
+  assert.equal(supHtml.includes('id="btn-tl-live"'), true);
   assert.equal(supHtml.includes('Configuración dinámica'), false, 'El modal de flota debe titularse solo "Configuración"');
   assert.equal(supHtml.includes('eliminarCamionFlota('), true, 'El modal debe incluir botón para eliminar camiones');
 

@@ -29,6 +29,14 @@ export function horaLocalHHMM(date = new Date()) {
   return `${hours}:${minutes}`;
 }
 
+export function horaLocalHHMMSS(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const hours = String(d.getHours()).padStart(2, '0');
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const seconds = String(d.getSeconds()).padStart(2, '0');
+  return `${hours}:${minutes}:${seconds}`;
+}
+
 export function formatTiempo(segundos) {
   if (segundos === null || segundos === undefined || Number.isNaN(Number(segundos))) {
     return '--:--';
@@ -442,4 +450,72 @@ export function obtenerColorCamion(camion, camionesConfig = FLOTA_DEFAULT.camion
     hash = (hash * 31 + targetId.charCodeAt(i)) >>> 0;
   }
   return PALETA_COLORES_FLOTA[hash % PALETA_COLORES_FLOTA.length];
+}
+
+export const VELOCIDADES_TIMELINE = [1, 2, 4];
+
+export function obtenerEstadoTimeline(puntos, indice = null) {
+  const validos = Array.isArray(puntos)
+    ? puntos.filter((p) => typeof p?.lat === 'number' && typeof p?.lng === 'number')
+    : [];
+  const ordenados = ordenarPuntosPorTimestamp(validos);
+
+  if (ordenados.length < 2) {
+    return {
+      disponible: false,
+      totalPuntos: ordenados.length,
+      indiceActual: 0,
+      puntoActual: ordenados[0] || null,
+      puntosRecorridos: ordenados,
+      puntosPendientes: [],
+      horaActual: '--:--',
+      distanciaAcumuladaKm: 0,
+      velocidadKmh: 0,
+      progresoPct: 0,
+      enFinal: true
+    };
+  }
+
+  const idx = (indice === null || indice === undefined)
+    ? ordenados.length - 1
+    : Math.max(0, Math.min(ordenados.length - 1, Math.floor(Number(indice) || 0)));
+
+  const puntoActual = ordenados[idx];
+  const puntosRecorridos = ordenados.slice(0, idx + 1);
+  const puntosPendientes = idx < ordenados.length - 1 ? ordenados.slice(idx) : [];
+
+  const horaActual = (typeof puntoActual.ts === 'number' && puntoActual.ts > 0)
+    ? horaLocalHHMMSS(new Date(puntoActual.ts))
+    : (puntoActual.hora || '--:--');
+
+  const distanciaAcumuladaKm = calcularDistanciaTotalKm(puntosRecorridos);
+
+  let velocidadKmh = 0;
+  if (typeof puntoActual.speed === 'number' && puntoActual.speed > 0) {
+    velocidadKmh = Math.round(puntoActual.speed * 3.6);
+  } else if (idx > 0) {
+    const prev = ordenados[idx - 1];
+    const dtSec = ((puntoActual.ts || 0) - (prev.ts || 0)) / 1000;
+    if (dtSec > 0) {
+      const distM = calcularDistanciaMetros(prev.lat, prev.lng, puntoActual.lat, puntoActual.lng);
+      velocidadKmh = Math.round((distM / dtSec) * 3.6);
+    }
+  }
+
+  const progresoPct = Math.round((idx / (ordenados.length - 1)) * 100);
+  const enFinal = idx === ordenados.length - 1;
+
+  return {
+    disponible: true,
+    totalPuntos: ordenados.length,
+    indiceActual: idx,
+    puntoActual,
+    puntosRecorridos,
+    puntosPendientes,
+    horaActual,
+    distanciaAcumuladaKm,
+    velocidadKmh,
+    progresoPct,
+    enFinal
+  };
 }

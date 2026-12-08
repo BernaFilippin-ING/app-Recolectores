@@ -608,6 +608,98 @@
     cursor: pointer;
   }
 
+  .timeline-bar {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(500px, calc(100% - 235px));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid var(--borde);
+    border-radius: 14px;
+    padding: 10px 14px;
+    z-index: 999;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .timeline-bar.visible { display: flex; }
+  .tl-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--texto-sec);
+  }
+  .tl-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tl-hora {
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--verde);
+  }
+  .tl-stat {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--texto);
+  }
+  .tl-controls-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tl-play-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: var(--verde);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.1s, opacity 0.15s;
+  }
+  .tl-play-btn:active { transform: scale(0.94); }
+  .tl-play-btn svg { width: 14px; height: 14px; }
+  #inp-tl-slider {
+    flex: 1;
+    accent-color: var(--verde);
+    cursor: pointer;
+    min-width: 0;
+  }
+  .tl-speed-btn, .tl-live-btn {
+    border: 1px solid var(--borde);
+    background: #fff;
+    color: var(--texto);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .tl-speed-btn { min-width: 38px; text-align: center; }
+  .tl-speed-btn:hover, .tl-live-btn:hover:not(:disabled) {
+    background: var(--verde-claro);
+    border-color: var(--verde);
+    color: var(--verde);
+  }
+  .tl-live-btn:disabled { opacity: 0.45; cursor: default; }
+
   /* Bottom navigation styling (mobile only) */
   .bottom-nav {
     display: none;
@@ -719,6 +811,16 @@
       font-size: 11px;
       padding: 4px 10px;
     }
+    .timeline-bar {
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      width: auto;
+      transform: none;
+    }
+    .map-area.timeline-open .leyenda {
+      display: none;
+    }
   }
 </style>
 </head>
@@ -794,6 +896,25 @@
         <div class="pr-item" style="grid-column: span 2;"><span>Incidencias</span><strong id="pr-incidencias">0</strong></div>
       </div>
       <button type="button" class="btn-finalizar-remoto" id="btn-finalizar-remoto" onclick="finalizarTurnoRemoto()">Finalizar turno</button>
+    </div>
+
+    <div class="timeline-bar" id="timeline-bar">
+      <div class="tl-top-row">
+        <div class="tl-meta">
+          <span class="tl-hora" id="tl-hora">--:--</span>
+          <span class="tl-stat" id="tl-punto-idx">0 / 0</span>
+          <span class="tl-stat" id="tl-km">0 km</span>
+          <span class="tl-stat" id="tl-vel">0 km/h</span>
+        </div>
+        <button type="button" class="tl-live-btn" id="btn-tl-live" onclick="irAFinalTimeline()">En vivo</button>
+      </div>
+      <div class="tl-controls-row">
+        <button type="button" class="tl-play-btn" id="btn-tl-play" onclick="toggleTimelinePlay()" title="Reproducir / Pausar">
+          <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+        </button>
+        <input type="range" id="inp-tl-slider" min="0" max="0" value="0" />
+        <button type="button" class="tl-speed-btn" id="btn-tl-speed" onclick="ciclarVelocidadTimeline()">1x</button>
+      </div>
     </div>
 
     <div class="leyenda">
@@ -919,6 +1040,7 @@
     normalizarVehiculoId,
     fechaLocalISO,
     horaLocalHHMM,
+    horaLocalHHMMSS,
     formatTiempo,
     escapeHtml,
     resolverConfigEmulador,
@@ -931,6 +1053,8 @@
     PALETA_COLORES_FLOTA,
     normalizarConfigFlota,
     obtenerColorCamion,
+    VELOCIDADES_TIMELINE,
+    obtenerEstadoTimeline,
     ordenarPuntosPorTimestamp
   } from "./js/tracker-utils.js";
 
@@ -995,6 +1119,11 @@
   let unsubscribeLiveStatus = null;
   let unsubscribeIncidencias = null;
   let routeUnsubs = {};
+  let timelineCamionId = null;
+  let timelineIndice = null;
+  let timelinePlaying = false;
+  let timelineSpeedIdx = 0;
+  let timelineTimer = null;
 
   const iconoTruck = (color, bordeColor = '#fff') => L.divIcon({
     html: `<div style="width:26px;height:26px;background:${color};border-radius:50%;border:3px solid ${bordeColor};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
@@ -1073,8 +1202,114 @@
     recorridosData = combinados;
   }
 
+  function actualizarIconoPlayTimeline() {
+    const btn = document.getElementById('btn-tl-play');
+    if (!btn) return;
+    btn.innerHTML = timelinePlaying
+      ? '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
+  }
+
+  function detenerTimelinePlay() {
+    if (timelineTimer) {
+      clearInterval(timelineTimer);
+      timelineTimer = null;
+    }
+    timelinePlaying = false;
+    actualizarIconoPlayTimeline();
+  }
+
+  function resetearTimeline(nuevoId = null) {
+    detenerTimelinePlay();
+    timelineCamionId = nuevoId;
+    timelineIndice = null;
+  }
+
+  function iniciarIntervaloTimeline() {
+    if (timelineTimer) clearInterval(timelineTimer);
+    const delayMs = Math.round(600 / VELOCIDADES_TIMELINE[timelineSpeedIdx]);
+    timelineTimer = setInterval(() => {
+      if (!camionSeleccionado || !recorridosData[camionSeleccionado]) {
+        detenerTimelinePlay();
+        return;
+      }
+      const r = recorridosData[camionSeleccionado];
+      const tlPrev = obtenerEstadoTimeline(r.puntos || [], timelineIndice);
+      if (!tlPrev.disponible) {
+        detenerTimelinePlay();
+        return;
+      }
+      const siguiente = tlPrev.indiceActual + 1;
+      if (siguiente >= tlPrev.totalPuntos - 1) {
+        timelineIndice = esEstadoEnCurso(r.estado) ? null : tlPrev.totalPuntos - 1;
+        detenerTimelinePlay();
+        renderMapa();
+        return;
+      }
+      timelineIndice = siguiente;
+      renderMapa();
+      const tlNow = obtenerEstadoTimeline(r.puntos || [], timelineIndice);
+      if (tlNow.puntoActual && !mapa.getBounds().pad(-0.15).contains([tlNow.puntoActual.lat, tlNow.puntoActual.lng])) {
+        mapa.panTo([tlNow.puntoActual.lat, tlNow.puntoActual.lng]);
+      }
+    }, delayMs);
+  }
+
+  document.getElementById('inp-tl-slider').addEventListener('input', (e) => {
+    if (!camionSeleccionado || !recorridosData[camionSeleccionado]) return;
+    detenerTimelinePlay();
+    const r = recorridosData[camionSeleccionado];
+    const val = Number(e.target.value);
+    const maxIdx = Number(e.target.max || 0);
+    timelineIndice = (val >= maxIdx && esEstadoEnCurso(r.estado)) ? null : val;
+    renderMapa();
+  });
+
+  window.toggleTimelinePlay = function() {
+    if (!camionSeleccionado || !recorridosData[camionSeleccionado]) return;
+    const r = recorridosData[camionSeleccionado];
+    const tl = obtenerEstadoTimeline(r.puntos || [], timelineIndice);
+    if (!tl.disponible) return;
+
+    if (timelinePlaying) {
+      detenerTimelinePlay();
+      return;
+    }
+
+    if (tl.enFinal || timelineIndice === null) {
+      timelineIndice = 0;
+    }
+    timelinePlaying = true;
+    actualizarIconoPlayTimeline();
+    renderMapa();
+    iniciarIntervaloTimeline();
+  };
+
+  window.ciclarVelocidadTimeline = function() {
+    timelineSpeedIdx = (timelineSpeedIdx + 1) % VELOCIDADES_TIMELINE.length;
+    document.getElementById('btn-tl-speed').textContent = `${VELOCIDADES_TIMELINE[timelineSpeedIdx]}x`;
+    if (timelinePlaying) {
+      iniciarIntervaloTimeline();
+    }
+  };
+
+  window.irAFinalTimeline = function() {
+    detenerTimelinePlay();
+    timelineIndice = null;
+    renderMapa();
+    if (camionSeleccionado && recorridosData[camionSeleccionado]) {
+      const r = recorridosData[camionSeleccionado];
+      const tl = obtenerEstadoTimeline(r.puntos || [], null);
+      const dest = r.ultimaUbicacion || tl.puntoActual;
+      if (dest) {
+        mapa.panTo([dest.lat, dest.lng]);
+      }
+    }
+  };
+
   window.mostrarTodos = function() {
       camionSeleccionado = null;
+      resetearTimeline(null);
       renderSidebar();
       renderMapa();
   };
@@ -1088,7 +1323,10 @@
     incidenciaMarkers = [];
 
     const ids = Object.keys(recorridosData);
-    
+    const mapAreaEl = document.querySelector('.map-area');
+    const tlBarEl = document.getElementById('timeline-bar');
+    let tlEstadoActivo = null;
+
     if (camionSeleccionado && recorridosData[camionSeleccionado]) {
         document.getElementById('btn-ver-todos').style.display = 'block';
         const r = recorridosData[camionSeleccionado];
@@ -1107,10 +1345,33 @@
         document.getElementById('pr-puntos').textContent = cantPuntos;
         document.getElementById('pr-incidencias').textContent = incCount;
         document.getElementById('btn-finalizar-remoto').style.display = esEstadoEnCurso(r.estado) ? 'block' : 'none';
+
+        tlEstadoActivo = obtenerEstadoTimeline(r.puntos || [], timelineIndice);
+        if (tlEstadoActivo.disponible) {
+          tlBarEl.classList.add('visible');
+          mapAreaEl.classList.add('timeline-open');
+          const slider = document.getElementById('inp-tl-slider');
+          slider.max = String(tlEstadoActivo.totalPuntos - 1);
+          slider.value = String(tlEstadoActivo.indiceActual);
+          document.getElementById('tl-hora').textContent = tlEstadoActivo.horaActual;
+          document.getElementById('tl-punto-idx').textContent = `${tlEstadoActivo.indiceActual + 1} / ${tlEstadoActivo.totalPuntos}`;
+          document.getElementById('tl-km').textContent = `${tlEstadoActivo.distanciaAcumuladaKm} km`;
+          document.getElementById('tl-vel').textContent = `${tlEstadoActivo.velocidadKmh} km/h`;
+          const liveBtn = document.getElementById('btn-tl-live');
+          liveBtn.textContent = esEstadoEnCurso(r.estado) ? 'En vivo' : 'Final';
+          liveBtn.disabled = tlEstadoActivo.enFinal;
+        } else {
+          detenerTimelinePlay();
+          tlBarEl.classList.remove('visible');
+          mapAreaEl.classList.remove('timeline-open');
+        }
     } else {
         document.getElementById('btn-ver-todos').style.display = 'none';
         document.getElementById('panel-resumen').classList.remove('visible');
         document.getElementById('btn-finalizar-remoto').style.display = 'none';
+        detenerTimelinePlay();
+        tlBarEl.classList.remove('visible');
+        mapAreaEl.classList.remove('timeline-open');
     }
 
     ids.forEach(id => {
@@ -1121,30 +1382,58 @@
         capas[id] = [];
 
         const puntos = ordenarPuntosPorTimestamp(recorrido.puntos || []);
-        if (puntos.length >= 2) {
-          const coords = puntos.map(p => [p.lat, p.lng]);
-          const linea = L.polyline(coords, {
-            color,
-            weight: 4,
-            opacity: esEstadoEnCurso(recorrido.estado) ? 0.9 : 0.5,
-            dashArray: recorrido.estado === 'finalizado' ? '8,6' : null
-          }).addTo(mapa);
-          capas[id].push(linea);
-        }
+        const usarTimeline = (camionSeleccionado === id && tlEstadoActivo && tlEstadoActivo.disponible);
 
-        if (recorrido.ultimaUbicacion && esEstadoEnCurso(recorrido.estado)) {
-          const evalAlertas = evaluarAlertasOperativas({ ...recorrido, puntos });
-          const bordeColor = evalAlertas.sinSenal ? '#c0392b' : (evalAlertas.paradaProlongada ? '#e6a817' : '#fff');
-          const batFmt = formatearEstadoBateria(recorrido.batteryLevel, recorrido.batteryCharging);
-          const batHtml = batFmt.nivelClase !== 'desconocida' ? `<br>Batería: ${escapeHtml(batFmt.texto)}` : '';
-          const alertasHtml = evalAlertas.alertas.length
-            ? `<br><span style="color:#c0392b;font-weight:600;">⚠ ${evalAlertas.alertas.map(a => escapeHtml(a.texto)).join(' · ')}</span>`
-            : '';
-          const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}${batHtml}${alertasHtml}`;
-          const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color, bordeColor) })
-            .addTo(mapa)
-            .bindPopup(popupHtml);
-          markers[id] = m;
+        if (usarTimeline) {
+          if (tlEstadoActivo.puntosRecorridos.length >= 2) {
+            const lineaRecorrida = L.polyline(
+              tlEstadoActivo.puntosRecorridos.map(p => [p.lat, p.lng]),
+              { color, weight: 4.5, opacity: 0.95 }
+            ).addTo(mapa);
+            capas[id].push(lineaRecorrida);
+          }
+          if (tlEstadoActivo.puntosPendientes.length >= 2) {
+            const lineaPendiente = L.polyline(
+              tlEstadoActivo.puntosPendientes.map(p => [p.lat, p.lng]),
+              { color, weight: 3, opacity: 0.3, dashArray: '5,6' }
+            ).addTo(mapa);
+            capas[id].push(lineaPendiente);
+          }
+          if (tlEstadoActivo.puntoActual) {
+            const evalAlertas = evaluarAlertasOperativas({ ...recorrido, puntos });
+            const bordeColor = evalAlertas.sinSenal ? '#c0392b' : (evalAlertas.paradaProlongada ? '#e6a817' : '#fff');
+            const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>Hora: ${escapeHtml(tlEstadoActivo.horaActual)}<br>Punto: ${tlEstadoActivo.indiceActual + 1} / ${tlEstadoActivo.totalPuntos}<br>Distancia: ${tlEstadoActivo.distanciaAcumuladaKm} km · ${tlEstadoActivo.velocidadKmh} km/h`;
+            const m = L.marker([tlEstadoActivo.puntoActual.lat, tlEstadoActivo.puntoActual.lng], { icon: iconoTruck(color, bordeColor) })
+              .addTo(mapa)
+              .bindPopup(popupHtml);
+            markers[id] = m;
+          }
+        } else {
+          if (puntos.length >= 2) {
+            const coords = puntos.map(p => [p.lat, p.lng]);
+            const linea = L.polyline(coords, {
+              color,
+              weight: 4,
+              opacity: esEstadoEnCurso(recorrido.estado) ? 0.9 : 0.5,
+              dashArray: recorrido.estado === 'finalizado' ? '8,6' : null
+            }).addTo(mapa);
+            capas[id].push(linea);
+          }
+
+          if (recorrido.ultimaUbicacion && esEstadoEnCurso(recorrido.estado)) {
+            const evalAlertas = evaluarAlertasOperativas({ ...recorrido, puntos });
+            const bordeColor = evalAlertas.sinSenal ? '#c0392b' : (evalAlertas.paradaProlongada ? '#e6a817' : '#fff');
+            const batFmt = formatearEstadoBateria(recorrido.batteryLevel, recorrido.batteryCharging);
+            const batHtml = batFmt.nivelClase !== 'desconocida' ? `<br>Batería: ${escapeHtml(batFmt.texto)}` : '';
+            const alertasHtml = evalAlertas.alertas.length
+              ? `<br><span style="color:#c0392b;font-weight:600;">⚠ ${evalAlertas.alertas.map(a => escapeHtml(a.texto)).join(' · ')}</span>`
+              : '';
+            const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}${batHtml}${alertasHtml}`;
+            const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color, bordeColor) })
+              .addTo(mapa)
+              .bindPopup(popupHtml);
+            markers[id] = m;
+          }
         }
     });
 
@@ -1162,7 +1451,8 @@
       });
     }
 
-    if (seguirActivos && camionSeleccionado && recorridosData[camionSeleccionado]?.ultimaUbicacion && esEstadoEnCurso(recorridosData[camionSeleccionado]?.estado)) {
+    const puedeSeguir = !tlEstadoActivo || !tlEstadoActivo.disponible || (tlEstadoActivo.enFinal && !timelinePlaying);
+    if (seguirActivos && puedeSeguir && camionSeleccionado && recorridosData[camionSeleccionado]?.ultimaUbicacion && esEstadoEnCurso(recorridosData[camionSeleccionado]?.estado)) {
         mapa.setView([recorridosData[camionSeleccionado].ultimaUbicacion.lat, recorridosData[camionSeleccionado].ultimaUbicacion.lng], mapa.getZoom());
     }
   }
@@ -1195,8 +1485,10 @@
       card.onclick = async () => {
         if (camionSeleccionado === id) {
             camionSeleccionado = null;
+            resetearTimeline(null);
         } else {
             camionSeleccionado = id;
+            resetearTimeline(id);
             if ((!r.puntos || r.puntos.length === 0) && r.vehiculoId) {
                 await cargarRutaDeRecorrido(id, r);
                 reconstruirRecorridosCombinados();
@@ -1478,6 +1770,7 @@
       incidenciasDia = [];
       recorridosData = {};
       camionSeleccionado = null;
+      resetearTimeline(null);
       renderSidebar();
       renderMapa();
 

@@ -19,6 +19,9 @@ import {
   FLOTA_DEFAULT,
   normalizarConfigFlota,
   obtenerColorCamion,
+  horaLocalHHMMSS,
+  VELOCIDADES_TIMELINE,
+  obtenerEstadoTimeline,
   ordenarPuntosPorTimestamp
 } from '../www/js/tracker-utils.js';
 
@@ -265,4 +268,51 @@ test('obtenerColorCamion busca coincidencia exacta, sin tildes y fallback determ
   const c2 = obtenerColorCamion('Camión Extra 9', flota);
   assert.equal(c1, c2);
   assert.match(c1, /^#[0-9a-f]{6}$/);
+});
+
+test('horaLocalHHMMSS y obtenerEstadoTimeline dividen recorrido y calculan hora, km y velocidad', () => {
+  const dt = new Date(2026, 11, 7, 9, 5, 3);
+  assert.equal(horaLocalHHMMSS(dt), '09:05:03');
+  assert.deepEqual(VELOCIDADES_TIMELINE, [1, 2, 4]);
+
+  const insuficiente = obtenerEstadoTimeline([{ lat: -37.32, lng: -59.13, ts: 1000 }], 0);
+  assert.equal(insuficiente.disponible, false);
+
+  const t0 = new Date(2026, 11, 7, 8, 0, 0).getTime();
+  const puntosDesordenados = [
+    { lat: -37.3127, lng: -59.1332, ts: t0 + 120_000, speed: 5 }, // ~1 km al norte en 120s
+    { lat: -37.3217, lng: -59.1332, ts: t0, speed: 0 },
+    { lat: -37.3172, lng: -59.1332, ts: t0 + 60_000 } // ~0.5 km en 60s -> ~30 km/h
+  ];
+
+  const inicio = obtenerEstadoTimeline(puntosDesordenados, 0);
+  assert.equal(inicio.disponible, true);
+  assert.equal(inicio.indiceActual, 0);
+  assert.equal(inicio.puntosRecorridos.length, 1);
+  assert.equal(inicio.puntosPendientes.length, 3);
+  assert.equal(inicio.distanciaAcumuladaKm, 0);
+  assert.equal(inicio.horaActual, '08:00:00');
+  assert.equal(inicio.progresoPct, 0);
+  assert.equal(inicio.enFinal, false);
+
+  const medio = obtenerEstadoTimeline(puntosDesordenados, 1);
+  assert.equal(medio.indiceActual, 1);
+  assert.equal(medio.puntosRecorridos.length, 2);
+  assert.equal(medio.puntosPendientes.length, 2);
+  assert.ok(medio.distanciaAcumuladaKm > 0.45 && medio.distanciaAcumuladaKm < 0.55);
+  assert.ok(medio.velocidadKmh >= 28 && medio.velocidadKmh <= 32);
+  assert.equal(medio.horaActual, '08:01:00');
+  assert.equal(medio.progresoPct, 50);
+  assert.equal(medio.enFinal, false);
+
+  const finNull = obtenerEstadoTimeline(puntosDesordenados, null);
+  assert.equal(finNull.indiceActual, 2);
+  assert.equal(finNull.enFinal, true);
+  assert.equal(finNull.puntosPendientes.length, 0);
+  assert.equal(finNull.velocidadKmh, 18); // 5 m/s * 3.6
+  assert.equal(finNull.progresoPct, 100);
+
+  // Límites fuera de rango
+  assert.equal(obtenerEstadoTimeline(puntosDesordenados, -10).indiceActual, 0);
+  assert.equal(obtenerEstadoTimeline(puntosDesordenados, 999).indiceActual, 2);
 });
