@@ -1,4 +1,4 @@
-const CACHE_NAME = 'basureros-v3';
+const CACHE_NAME = 'basureros-v4';
 const urlsToCache = [
   './index.html',
   './supervisor_1.html',

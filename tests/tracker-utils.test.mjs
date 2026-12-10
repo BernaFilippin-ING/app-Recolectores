@@ -26,7 +26,8 @@ import {
   AUTH_EMULATOR_PORT,
   resolverUrlAuthEmulador,
   validarCredencialesLogin,
-  traducirErrorAuth
+  traducirErrorAuth,
+  filtrarRecorridosSupervisor
 } from '../www/js/tracker-utils.js';
 
 test('normalizarVehiculoId elimina acentos y normaliza espacios', () => {
@@ -352,4 +353,46 @@ test('resolverUrlAuthEmulador, validarCredencialesLogin y traducirErrorAuth vali
   assert.match(traducirErrorAuth('auth/too-many-requests'), /Demasiados intentos/);
   assert.match(traducirErrorAuth('auth/configuration-not-found'), /Firebase Console/);
   assert.match(traducirErrorAuth('auth/otro-codigo'), /No se pudo iniciar sesión/);
+});
+
+test('filtrarRecorridosSupervisor filtra por todos, activos, finalizados y alertas', () => {
+  const ahora = 1700001000000;
+  const entradas = [
+    ['rec_activo_ok', {
+      estado: 'activo',
+      ultimaUbicacion: { lat: -37.3210, lng: -59.1325, ts: ahora - 30_000 },
+      puntos: [
+        { lat: -37.3250, lng: -59.1332, ts: ahora - 10 * 60_000 },
+        { lat: -37.3210, lng: -59.1325, ts: ahora - 30_000 }
+      ]
+    }],
+    ['rec_pausado', {
+      estado: 'pausado',
+      ultimaUbicacion: { lat: -37.3217, lng: -59.1332, ts: ahora - 20 * 60_000 },
+      puntos: []
+    }],
+    ['rec_alerta', {
+      estado: 'activo',
+      ultimaUbicacion: { lat: -37.3217, lng: -59.1332, ts: ahora - 8 * 60_000 },
+      puntos: []
+    }],
+    ['rec_fin', {
+      estado: 'finalizado',
+      puntos: []
+    }]
+  ];
+
+  assert.equal(filtrarRecorridosSupervisor(entradas, 'todos', { ahora }).length, 4);
+  assert.deepEqual(
+    filtrarRecorridosSupervisor(entradas, 'activos', { ahora }).map(([id]) => id),
+    ['rec_activo_ok', 'rec_pausado', 'rec_alerta']
+  );
+  assert.deepEqual(
+    filtrarRecorridosSupervisor(entradas, 'finalizados', { ahora }).map(([id]) => id),
+    ['rec_fin']
+  );
+  assert.deepEqual(
+    filtrarRecorridosSupervisor(entradas, 'alertas', { ahora }).map(([id]) => id),
+    ['rec_alerta']
+  );
 });

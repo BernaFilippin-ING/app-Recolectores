@@ -164,6 +164,10 @@ test('Panel Supervisor exige login Firebase Auth y firestore.rules protege confi
   assert.equal(supHtml.includes('id="inp-auth-password"'), true);
   assert.equal(supHtml.includes('id="btn-auth-login"'), true);
   assert.equal(supHtml.includes('id="btn-cerrar-sesion"'), true);
+  assert.equal(supHtml.includes('id="filtros-camiones"'), true);
+  assert.equal(supHtml.includes('id="btn-pr-cerrar"'), true);
+  assert.equal(supHtml.includes('id="btn-leyenda"'), true);
+  assert.equal(supHtml.includes('100dvh'), true);
 
   const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
   assert.equal(rules.includes('allow create, update: if request.auth != null'), true,

@@ -29,6 +29,7 @@
     background: var(--gris-claro);
     color: var(--texto);
     height: 100vh;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -37,61 +38,58 @@
   header {
     background: #fff;
     border-bottom: 1px solid var(--borde);
-    padding: calc(12px + env(safe-area-inset-top)) 20px 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 20px 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     flex-shrink: 0;
     z-index: 1000;
   }
 
-  .header-left { display: flex; align-items: center; gap: 10px; }
+  .header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .header-logo {
-    width: 30px; height: 30px; background: var(--verde);
+    width: 32px; height: 32px; background: var(--verde);
     border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
   }
   .header-logo svg { width: 17px; height: 17px; }
-  .header-title { font-size: 15px; font-weight: 600; }
+  .header-title { font-size: 15px; font-weight: 600; white-space: nowrap; }
   .header-sub { font-size: 12px; color: var(--texto-sec); }
 
-  .header-right { display: flex; align-items: center; gap: 12px; }
+  .header-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   .live-badge {
     display: flex; align-items: center; gap: 6px;
     background: var(--verde-claro); color: var(--verde);
     font-size: 12px; font-weight: 500;
-    padding: 5px 12px; border-radius: 20px;
+    padding: 5px 11px; border-radius: 20px;
+    white-space: nowrap;
   }
-  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--verde); animation: pulsar 1.2s infinite; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--verde); animation: pulsar 1.2s infinite; flex-shrink: 0; }
   @keyframes pulsar { 0%,100%{opacity:1} 50%{opacity:0.4} }
 
   .header-fecha-btn {
     font-family: 'DM Mono', monospace;
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--verde);
-    border: 2px solid var(--verde);
+    border: 1.5px solid var(--verde);
     background: var(--verde-claro);
     outline: none;
     cursor: pointer;
-    margin-top: 4px;
-    padding: 8px 16px;
-    border-radius: 12px;
-    display: flex;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 999px;
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
-    box-shadow: 0 0 14px rgba(26, 122, 74, 0.2), 0 2px 6px rgba(0,0,0,0.06);
-    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+    gap: 6px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    transition: transform 0.15s ease, background 0.15s ease;
   }
-  .header-fecha-btn:hover {
-    transform: scale(1.06);
-    background: #d1fae5;
-    box-shadow: 0 0 20px rgba(26, 122, 74, 0.35), 0 4px 12px rgba(0,0,0,0.08);
-  }
-  .header-fecha-btn:active {
-    transform: scale(0.97);
-    box-shadow: 0 0 8px rgba(26, 122, 74, 0.3);
-  }
-  .header-fecha-btn svg { width: 28px; height: 28px; flex-shrink: 0; stroke-width: 1.8; }
+  .header-fecha-btn:hover { background: #d1fae5; }
+  .header-fecha-btn:active { transform: scale(0.97); }
+  .header-fecha-btn svg { width: 15px; height: 15px; flex-shrink: 0; stroke-width: 2; }
 
   /* ── Calendar Overlay ── */
   .cal-overlay {
@@ -118,6 +116,7 @@
     overflow: hidden;
     animation: calSlideIn 0.25s ease;
   }
+  .cal-card.flota-card { width: 420px; }
   @keyframes calSlideIn { from { opacity: 0; transform: translateY(16px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
   .cal-header {
@@ -301,7 +300,7 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .layout { display: flex; flex: 1; overflow: hidden; }
+  .layout { display: flex; flex: 1; min-height: 0; overflow: hidden; position: relative; }
 
   .sidebar {
     width: var(--sidebar);
@@ -398,16 +397,23 @@
     background: #fff;
     border: 1px solid var(--borde);
     border-radius: 8px;
-    padding: 8px 14px;
+    padding: 8px 12px;
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
     font-family: 'DM Sans', sans-serif;
     color: var(--texto);
     box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
+  .map-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
   .map-btn:hover { background: var(--gris-claro); }
   .map-btn.activo { background: var(--verde); color: #fff; border-color: var(--verde); }
+  .map-btn-leyenda { display: none; }
+  .map-zoom-row { display: flex; gap: 6px; }
+  .map-zoom-btn { flex: 1; font-size: 16px; font-weight: 700; padding: 4px 0; justify-content: center; }
 
   .leyenda {
     position: absolute;
@@ -433,21 +439,97 @@
     background: #fff;
     border: 1px solid var(--borde);
     border-radius: 12px;
-    padding: 14px;
+    padding: 12px 14px;
     z-index: 999;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-    width: 260px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+    width: 272px;
     display: none;
     animation: fadeIn 0.2s ease;
   }
   @keyframes fadeIn { from {opacity:0; transform:translateY(-10px);} to {opacity:1; transform:translateY(0);} }
   .panel-resumen.visible { display: block; }
-  .pr-titulo { font-size: 15px; font-weight: 600; color: var(--texto); }
+  .panel-resumen.minimizado #pr-body { display: none; }
+  .panel-resumen.minimizado .pr-sub { margin-bottom: 0; }
+  .pr-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .pr-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+  }
+  .pr-color-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .pr-titulo {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--texto);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pr-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .pr-icon-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    border: 1px solid var(--borde);
+    background: var(--fondo);
+    color: var(--texto-sec);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+  }
+  .pr-icon-btn:hover { background: var(--gris-claro); color: var(--texto); }
+  .pr-icon-btn svg { width: 14px; height: 14px; }
   .pr-sub { font-size: 12px; color: var(--texto-sec); margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .pr-item { background: var(--fondo); padding: 8px; border-radius: 8px; }
+  .pr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pr-item { background: var(--fondo); padding: 7px 8px; border-radius: 8px; min-width: 0; }
   .pr-item span { display: block; font-size: 10px; color: var(--texto-sec); text-transform: uppercase; margin-bottom: 2px; }
-  .pr-item strong { display: block; font-size: 13px; font-family: 'DM Mono', monospace; }
+  .pr-item strong { display: block; font-size: 12px; font-family: 'DM Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .filtros-row {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-bottom: 10px;
+    scrollbar-width: none;
+  }
+  .filtros-row::-webkit-scrollbar { display: none; }
+  .filtro-chip {
+    border: 1px solid var(--borde);
+    background: var(--fondo);
+    color: var(--texto-sec);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: 'DM Sans', sans-serif;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .filtro-chip:hover { background: var(--gris-claro); color: var(--texto); }
+  .filtro-chip.activo {
+    background: var(--verde);
+    color: #fff;
+    border-color: var(--verde);
+  }
 
   .sidebar-header-row {
     display: flex;
@@ -507,14 +589,20 @@
     background: var(--gris-claro);
     border: 1px solid var(--borde);
     color: var(--texto);
-    border-radius: 10px;
-    padding: 6px 11px;
+    border-radius: 999px;
+    height: 34px;
+    padding: 0 11px;
     font-size: 12px;
     font-weight: 600;
     font-family: 'DM Sans', sans-serif;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
     transition: background 0.15s, border-color 0.15s;
   }
+  .btn-flota-header svg { width: 15px; height: 15px; flex-shrink: 0; }
   .btn-flota-header:hover { background: var(--verde-claro); border-color: var(--verde); color: var(--verde); }
 
   .flota-body {
@@ -729,11 +817,27 @@
     border: none;
     color: var(--texto-sec);
     cursor: pointer;
-    gap: 4px;
+    gap: 3px;
     font-family: 'DM Sans', sans-serif;
     font-size: 11px;
     font-weight: 500;
+    position: relative;
     transition: color 0.2s;
+  }
+  .nav-tab-label-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .nav-badge {
+    background: var(--verde);
+    color: #fff;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 999px;
   }
 
   .nav-tab svg {
@@ -753,11 +857,16 @@
 
   /* Responsive styles for tablets and mobiles */
   @media (max-width: 768px) {
-    .layout {
-      position: relative;
-      height: calc(100vh - 55px - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    header {
+      padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+      gap: 6px;
     }
-    
+    .header-title { font-size: 14px; }
+    .hide-xs { display: none; }
+    .header-right { gap: 6px; }
+    #hora-live { display: none; }
+    .live-badge { font-size: 11px; padding: 4px 8px; }
+
     .sidebar {
       width: 100%;
       height: 100%;
@@ -765,7 +874,7 @@
       position: absolute;
       inset: 0;
       z-index: 10;
-      display: none; /* Hidden by default when showing map */
+      display: none;
     }
 
     .map-area {
@@ -777,49 +886,85 @@
 
     .bottom-nav {
       display: flex;
+      position: static;
+      flex-shrink: 0;
+      height: auto;
+      min-height: calc(56px + env(safe-area-inset-bottom));
+      padding-top: 6px;
+      padding-bottom: calc(6px + env(safe-area-inset-bottom));
+      background: #fff;
     }
 
-    body {
-      padding-bottom: calc(60px + env(safe-area-inset-bottom));
-    }
+    body.show-list .sidebar { display: flex; }
+    body.show-list .map-area { display: none; }
 
-    /* Tab toggles classes */
-    body.show-list .sidebar {
-      display: flex;
-    }
-
-    body.show-list .map-area {
-      display: none;
-    }
-    
-    /* Make stats grid look cleaner on mobile sidebar */
     .stats-grid {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
     }
-    
-    .sidebar-scroll {
-      padding: 12px;
+    .stat-box {
+      padding: 8px 4px;
+      text-align: center;
+    }
+    .stat-box .s-val { font-size: 17px; }
+    .stat-box .s-lab { font-size: 10px; }
+
+    .sidebar-scroll { padding: 12px; }
+
+    .map-controls {
+      top: 10px;
+      right: 10px;
+      gap: 6px;
+    }
+    .map-btn {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      justify-content: center;
+      border-radius: 10px;
+    }
+    .map-btn-label { display: none; }
+    #btn-ver-todos { display: none !important; }
+    .map-btn-leyenda { display: inline-flex; }
+    .map-zoom-row { flex-direction: column; gap: 6px; }
+    .map-zoom-btn { flex: none; padding: 0; font-size: 18px; }
+
+    .leyenda { display: none; }
+    .leyenda.mobile-open {
+      display: block;
+      bottom: 12px;
+      right: 56px;
+      left: auto;
+      z-index: 1001;
     }
 
-    header {
-      padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    .panel-resumen {
+      top: 10px;
+      left: 10px;
+      right: 56px;
+      width: auto;
+      padding: 10px 12px;
     }
-    .header-sub {
-      font-size: 11px;
+    .pr-grid {
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
     }
-    .live-badge {
-      font-size: 11px;
-      padding: 4px 10px;
-    }
+    .pr-item { padding: 5px 7px; }
+
     .timeline-bar {
-      left: 12px;
-      right: 12px;
-      bottom: 12px;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
       width: auto;
       transform: none;
+      padding: 10px 12px;
     }
-    .map-area.timeline-open .leyenda {
-      display: none;
+    .tl-play-btn { width: 36px; height: 36px; }
+    .map-area.timeline-open .leyenda.mobile-open { display: none; }
+
+    .auth-field input,
+    .flota-add-row input[type=text] {
+      font-size: 16px;
     }
   }
 
@@ -847,8 +992,31 @@
     border-color: #fca5a5;
     color: var(--rojo);
   }
-  @media (max-width: 640px) {
+  @media (max-width: 900px) {
     .auth-user-pill { display: none !important; }
+  }
+  @media (max-width: 640px) {
+    #btn-cerrar-sesion {
+      width: 34px;
+      padding: 0;
+      justify-content: center;
+    }
+    #btn-cerrar-sesion .hdr-btn-label { display: none; }
+    .cal-overlay { align-items: flex-end; }
+    .cal-card, .cal-card.flota-card {
+      width: 100%;
+      max-width: 100%;
+      border-radius: 20px 20px 0 0;
+      max-height: 88dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    .flota-body { max-height: none; flex: 1; }
+    .cal-footer { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  }
+  @media (max-width: 390px) {
+    .live-badge-txt { display: none; }
+    .live-badge { padding: 6px; }
   }
 
   .auth-gate {
@@ -1010,19 +1178,23 @@
         <circle cx="18.5" cy="18.5" r="2.5"/>
       </svg>
     </div>
-    <div>
-      <div class="header-title">Panel Supervisor</div>
-      <button class="header-fecha-btn" id="btn-abrir-cal" onclick="abrirCalendario()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        <span id="label-fecha-sel">Hoy</span>
-      </button>
-    </div>
+    <div class="header-title"><span class="hide-xs">Panel </span>Supervisor</div>
+    <button class="header-fecha-btn" id="btn-abrir-cal" onclick="abrirCalendario()" title="Cambiar fecha">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      <span id="label-fecha-sel">Hoy</span>
+    </button>
   </div>
   <div class="header-right">
     <span class="auth-user-pill" id="auth-user-email" style="display:none;"></span>
-    <button type="button" class="btn-flota-header" id="btn-config-flota" onclick="abrirModalFlota()">Flota</button>
-    <button type="button" class="btn-flota-header btn-logout-header" id="btn-cerrar-sesion" style="display:none;" onclick="cerrarSesionSupervisor()">Salir</button>
-    <div class="live-badge"><span class="live-dot"></span> En vivo</div>
+    <button type="button" class="btn-flota-header" id="btn-config-flota" onclick="abrirModalFlota()" title="Configuración de flota">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="hdr-btn-label">Flota</span>
+    </button>
+    <button type="button" class="btn-flota-header btn-logout-header" id="btn-cerrar-sesion" style="display:none;" onclick="cerrarSesionSupervisor()" title="Cerrar sesión" aria-label="Cerrar sesión">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      <span class="hdr-btn-label">Salir</span>
+    </button>
+    <div class="live-badge" title="Actualización en vivo"><span class="live-dot"></span><span class="live-badge-txt">En vivo</span></div>
     <span id="hora-live" style="font-size:13px; font-family:'DM Mono',monospace; color:var(--texto-sec);">--:--</span>
   </div>
 </header>
@@ -1042,6 +1214,12 @@
       </div>
 
       <div class="section-title">Camiones</div>
+      <div class="filtros-row" id="filtros-camiones">
+        <button type="button" class="filtro-chip activo" data-filtro="todos" onclick="setFiltroCamiones('todos')">Todos</button>
+        <button type="button" class="filtro-chip" data-filtro="activos" onclick="setFiltroCamiones('activos')">Activos</button>
+        <button type="button" class="filtro-chip" data-filtro="alertas" onclick="setFiltroCamiones('alertas')">Con alerta</button>
+        <button type="button" class="filtro-chip" data-filtro="finalizados" onclick="setFiltroCamiones('finalizados')">Finalizados</button>
+      </div>
       <div id="lista-camiones">
         <div style="font-size:13px; color:var(--texto-sec); padding: 10px 0;">Esperando datos de Firebase...</div>
       </div>
@@ -1052,27 +1230,57 @@
     <div id="mapa"></div>
 
     <div class="map-controls">
-      <button class="map-btn" onclick="centrarMapa()">Centrar mapa</button>
-      <button class="map-btn activo" id="btn-seguir" onclick="toggleSeguir()">Seguir activos</button>
-      <button class="map-btn activo" id="btn-incidencias" onclick="toggleIncidencias()">Incidencias</button>
-      <button class="map-btn" id="btn-ver-todos" style="display:none; border-color:var(--verde); color:var(--verde);" onclick="mostrarTodos()">Mostrar todos</button>
-      <div style="display:flex; gap:6px;">
-        <button class="map-btn" style="flex:1; font-size:16px; font-weight:700; padding:4px 0; text-align:center;" onclick="zoomIn()" title="Acercar">+</button>
-        <button class="map-btn" style="flex:1; font-size:16px; font-weight:700; padding:4px 0; text-align:center;" onclick="zoomOut()" title="Alejar">−</button>
+      <button class="map-btn" onclick="centrarMapa()" title="Centrar mapa" aria-label="Centrar mapa">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="8"/></svg>
+        <span class="map-btn-label">Centrar mapa</span>
+      </button>
+      <button class="map-btn activo" id="btn-seguir" onclick="toggleSeguir()" title="Seguir activos" aria-label="Seguir activos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+        <span class="map-btn-label">Seguir activos</span>
+      </button>
+      <button class="map-btn activo" id="btn-incidencias" onclick="toggleIncidencias()" title="Mostrar/ocultar incidencias" aria-label="Incidencias">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span class="map-btn-label">Incidencias</span>
+      </button>
+      <button class="map-btn map-btn-leyenda" id="btn-leyenda" onclick="toggleLeyendaMobile()" title="Referencias del mapa" aria-label="Leyenda">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span class="map-btn-label">Leyenda</span>
+      </button>
+      <button class="map-btn" id="btn-ver-todos" style="display:none; border-color:var(--verde); color:var(--verde);" onclick="mostrarTodos()" title="Mostrar todos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        <span class="map-btn-label">Mostrar todos</span>
+      </button>
+      <div class="map-zoom-row">
+        <button class="map-btn map-zoom-btn" onclick="zoomIn()" title="Acercar" aria-label="Acercar">+</button>
+        <button class="map-btn map-zoom-btn" onclick="zoomOut()" title="Alejar" aria-label="Alejar">−</button>
       </div>
     </div>
 
     <div class="panel-resumen" id="panel-resumen">
-      <div class="pr-titulo" id="pr-camion">Camión</div>
-      <div class="pr-sub" id="pr-zona">Zona</div>
-      <div class="pr-grid">
-        <div class="pr-item"><span>Inicio</span><strong id="pr-inicio">--:--</strong></div>
-        <div class="pr-item"><span>Fin</span><strong id="pr-fin">--:--</strong></div>
-        <div class="pr-item"><span>Duración</span><strong id="pr-duracion">--:--</strong></div>
-        <div class="pr-item"><span>Puntos GPS</span><strong id="pr-puntos">0</strong></div>
-        <div class="pr-item" style="grid-column: span 2;"><span>Incidencias</span><strong id="pr-incidencias">0</strong></div>
+      <div class="pr-header">
+        <div class="pr-title-wrap">
+          <span class="pr-color-dot" id="pr-color-dot"></span>
+          <div class="pr-titulo" id="pr-camion">Camión</div>
+        </div>
+        <div class="pr-actions">
+          <button type="button" class="pr-icon-btn" id="btn-pr-toggle" onclick="toggleMinimizarResumen()" title="Minimizar / Expandir" aria-label="Minimizar tarjeta">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+          <button type="button" class="pr-icon-btn" id="btn-pr-cerrar" onclick="mostrarTodos()" title="Deseleccionar camión" aria-label="Cerrar tarjeta">&times;</button>
+        </div>
       </div>
-      <button type="button" class="btn-finalizar-remoto" id="btn-finalizar-remoto" onclick="finalizarTurnoRemoto()">Finalizar turno</button>
+      <div class="pr-sub" id="pr-zona">Zona</div>
+      <div id="pr-body">
+        <div class="pr-grid">
+          <div class="pr-item"><span>Inicio</span><strong id="pr-inicio">--:--</strong></div>
+          <div class="pr-item"><span>Fin</span><strong id="pr-fin">--:--</strong></div>
+          <div class="pr-item"><span>Duración</span><strong id="pr-duracion">--:--</strong></div>
+          <div class="pr-item"><span>Distancia</span><strong id="pr-km">0 km</strong></div>
+          <div class="pr-item"><span>Puntos GPS</span><strong id="pr-puntos">0</strong></div>
+          <div class="pr-item"><span>Incidencias</span><strong id="pr-incidencias">0</strong></div>
+        </div>
+        <button type="button" class="btn-finalizar-remoto" id="btn-finalizar-remoto" onclick="finalizarTurnoRemoto()">Finalizar turno</button>
+      </div>
     </div>
 
     <div class="timeline-bar" id="timeline-bar">
@@ -1131,7 +1339,10 @@
       <circle cx="5.5" cy="18.5" r="2.5"/>
       <circle cx="18.5" cy="18.5" r="2.5"/>
     </svg>
-    <span>Camiones</span>
+    <span class="nav-tab-label-row">
+      <span>Camiones</span>
+      <span class="nav-badge" id="nav-badge-camiones">0</span>
+    </span>
   </button>
 </div>
 
@@ -1172,7 +1383,7 @@
 
 <!-- Fleet Config Modal -->
 <div class="cal-overlay" id="modal-flota">
-  <div class="cal-card" style="width:420px;">
+  <div class="cal-card flota-card">
     <div class="cal-header">
       <div class="cal-header-top">
         <span class="cal-header-title">Configuración</span>
@@ -1239,7 +1450,8 @@
     obtenerColorCamion,
     VELOCIDADES_TIMELINE,
     obtenerEstadoTimeline,
-    ordenarPuntosPorTimestamp
+    ordenarPuntosPorTimestamp,
+    filtrarRecorridosSupervisor
   } from "./js/tracker-utils.js";
 
   const firebaseConfig = {
@@ -1279,6 +1491,20 @@
 
   window.zoomIn = function() { mapa.zoomIn(); };
   window.zoomOut = function() { mapa.zoomOut(); };
+  window.addEventListener('resize', () => {
+    if (typeof mapa !== 'undefined') mapa.invalidateSize();
+  });
+  mapa.on('click', () => {
+    const leg = document.querySelector('.leyenda');
+    const btnLeg = document.getElementById('btn-leyenda');
+    if (leg && leg.classList.contains('mobile-open')) {
+      leg.classList.remove('mobile-open');
+      if (btnLeg) btnLeg.classList.remove('activo');
+    }
+  });
+
+  let filtroCamiones = 'todos';
+  let resumenMinimizado = false;
 
   let flotaConfig = normalizarConfigFlota(FLOTA_DEFAULT);
   let flotaDraft = normalizarConfigFlota(FLOTA_DEFAULT);
@@ -1492,9 +1718,38 @@
 
   window.mostrarTodos = function() {
       camionSeleccionado = null;
+      resumenMinimizado = false;
       resetearTimeline(null);
       renderSidebar();
       renderMapa();
+  };
+
+  window.toggleMinimizarResumen = function() {
+    resumenMinimizado = !resumenMinimizado;
+    const panel = document.getElementById('panel-resumen');
+    const btn = document.getElementById('btn-pr-toggle');
+    if (panel) panel.classList.toggle('minimizado', resumenMinimizado);
+    if (btn) {
+      btn.innerHTML = resumenMinimizado
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"/></svg>';
+    }
+  };
+
+  window.toggleLeyendaMobile = function() {
+    const leg = document.querySelector('.leyenda');
+    const btn = document.getElementById('btn-leyenda');
+    if (!leg) return;
+    const abierta = leg.classList.toggle('mobile-open');
+    if (btn) btn.classList.toggle('activo', abierta);
+  };
+
+  window.setFiltroCamiones = function(filtro) {
+    filtroCamiones = filtro || 'todos';
+    document.querySelectorAll('#filtros-camiones .filtro-chip').forEach((chip) => {
+      chip.classList.toggle('activo', chip.dataset.filtro === filtroCamiones);
+    });
+    renderSidebar();
   };
 
   function renderMapa() {
@@ -1511,20 +1766,27 @@
     let tlEstadoActivo = null;
 
     if (camionSeleccionado && recorridosData[camionSeleccionado]) {
-        document.getElementById('btn-ver-todos').style.display = 'block';
+        document.getElementById('btn-ver-todos').style.display = 'inline-flex';
         const r = recorridosData[camionSeleccionado];
         const cantPuntos = (r.puntos || []).length || r.totalPuntos || 0;
         const duracionSeg = r.duracionSegundos !== undefined && r.duracionSegundos !== null
           ? r.duracionSegundos
           : (esEstadoEnCurso(r.estado) && r.inicioTimestamp ? Math.floor((Date.now() - r.inicioTimestamp) / 1000) : null);
         const incCount = incidenciasDia.filter(inc => inc.recorridoId === camionSeleccionado).length;
+        const kmRecorrido = (r.puntos && r.puntos.length >= 2)
+          ? calcularDistanciaTotalKm(r.puntos)
+          : (r.distanciaKm ?? 0);
 
-        document.getElementById('panel-resumen').classList.add('visible');
+        const panelEl = document.getElementById('panel-resumen');
+        panelEl.classList.add('visible');
+        panelEl.classList.toggle('minimizado', resumenMinimizado);
+        document.getElementById('pr-color-dot').style.background = getColor(r.camion);
         document.getElementById('pr-camion').textContent = r.camion || 'Camión';
         document.getElementById('pr-zona').textContent = `${r.zona || ''} · ${r.chofer || ''}`;
         document.getElementById('pr-inicio').textContent = r.horaInicio || '--:--';
         document.getElementById('pr-fin').textContent = r.horaFin || '--:--';
         document.getElementById('pr-duracion').textContent = formatTiempoSegundos(duracionSeg);
+        document.getElementById('pr-km').textContent = `${kmRecorrido} km`;
         document.getElementById('pr-puntos').textContent = cantPuntos;
         document.getElementById('pr-incidencias').textContent = incCount;
         document.getElementById('btn-finalizar-remoto').style.display = esEstadoEnCurso(r.estado) ? 'block' : 'none';
@@ -1642,39 +1904,62 @@
 
   function renderSidebar() {
     const lista = document.getElementById('lista-camiones');
-    const ids = Object.keys(recorridosData);
-    if (ids.length === 0) {
+    const navBadge = document.getElementById('nav-badge-camiones');
+    const entradas = Object.entries(recorridosData);
+    if (entradas.length === 0) {
       lista.innerHTML = '<div style="font-size:13px;color:var(--texto-sec);padding:20px 10px;text-align:center;background:var(--fondo);border-radius:10px;margin-top:10px;">No hay recorridos para esta fecha.</div>';
       document.getElementById('st-activos').textContent = 0;
       document.getElementById('st-total').textContent = 0;
       document.getElementById('st-puntos').textContent = 0;
       document.getElementById('st-finalizados').textContent = 0;
+      if (navBadge) navBadge.textContent = '0';
       return;
     }
 
     let activos = 0, puntosTot = 0, finalizados = 0;
+    entradas.forEach(([, rec]) => {
+      const pts = (rec.puntos || []).length || rec.totalPuntos || 0;
+      if (esEstadoEnCurso(rec.estado)) activos++;
+      if (rec.estado === 'finalizado') finalizados++;
+      puntosTot += pts;
+    });
+
+    document.getElementById('st-activos').textContent = activos;
+    document.getElementById('st-total').textContent = entradas.length;
+    document.getElementById('st-puntos').textContent = puntosTot;
+    document.getElementById('st-finalizados').textContent = finalizados;
+    if (navBadge) navBadge.textContent = String(activos > 0 ? activos : entradas.length);
+
+    const filtradas = filtrarRecorridosSupervisor(entradas, filtroCamiones);
     lista.innerHTML = '';
 
-    ids.forEach((id) => {
-      const r = recorridosData[id];
+    if (filtradas.length === 0) {
+      lista.innerHTML = '<div style="font-size:13px;color:var(--texto-sec);padding:16px 10px;text-align:center;background:var(--fondo);border-radius:10px;margin-top:6px;">Sin camiones en este filtro.</div>';
+      return;
+    }
+
+    filtradas.forEach(([id, r]) => {
       const color = getColor(r.camion);
       const puntos = (r.puntos || []).length || r.totalPuntos || 0;
-      if (esEstadoEnCurso(r.estado)) activos++;
-      if (r.estado === 'finalizado') finalizados++;
-      puntosTot += puntos;
 
       const card = document.createElement('div');
       card.className = 'camion-card' + (camionSeleccionado === id ? ' seleccionado' : '');
       card.onclick = async () => {
         if (camionSeleccionado === id) {
             camionSeleccionado = null;
+            resumenMinimizado = false;
             resetearTimeline(null);
         } else {
             camionSeleccionado = id;
+            resumenMinimizado = false;
             resetearTimeline(id);
             if ((!r.puntos || r.puntos.length === 0) && r.vehiculoId) {
                 await cargarRutaDeRecorrido(id, r);
                 reconstruirRecorridosCombinados();
+            }
+            if (window.innerWidth <= 768) {
+              showTab('mapa');
+              mapa.invalidateSize();
             }
             const actualizado = recorridosData[id] || r;
             if (actualizado.ultimaUbicacion) mapa.setView([actualizado.ultimaUbicacion.lat, actualizado.ultimaUbicacion.lng], 15);
@@ -1733,11 +2018,6 @@
       `;
       lista.appendChild(card);
     });
-
-    document.getElementById('st-activos').textContent = activos;
-    document.getElementById('st-total').textContent = ids.length;
-    document.getElementById('st-puntos').textContent = puntosTot;
-    document.getElementById('st-finalizados').textContent = finalizados;
   }
 
   let fechaFiltro = fechaLocalISO();
@@ -1759,7 +2039,12 @@
     if (fechaFiltro === hoy) {
       label.textContent = 'Hoy';
     } else {
-      label.textContent = formatFechaDisplay(fechaFiltro);
+      const [y, m, d] = fechaFiltro.split('-');
+      const mesCorto = MESES[parseInt(m, 10) - 1].slice(0, 3);
+      const anioActual = String(new Date().getFullYear());
+      label.textContent = y === anioActual
+        ? `${parseInt(d, 10)} ${mesCorto}`
+        : `${parseInt(d, 10)} ${mesCorto} ${y}`;
     }
   }
 

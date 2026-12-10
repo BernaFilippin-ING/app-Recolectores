@@ -569,3 +569,23 @@ export function traducirErrorAuth(errorOrCode) {
       return 'No se pudo iniciar sesión. Verificá tus credenciales e intentá nuevamente.';
   }
 }
+
+export function filtrarRecorridosSupervisor(recorridosEntries = [], filtro = 'todos', opts = {}) {
+  if (!Array.isArray(recorridosEntries)) return [];
+  const modo = typeof filtro === 'string' ? filtro.toLowerCase() : 'todos';
+  if (modo === 'todos') return recorridosEntries;
+
+  return recorridosEntries.filter(([, r]) => {
+    if (!r) return false;
+    if (modo === 'activos') {
+      return r.estado === 'activo' || r.estado === 'pausado';
+    }
+    if (modo === 'finalizados') {
+      return r.estado === 'finalizado';
+    }
+    if (modo === 'alertas') {
+      return evaluarAlertasOperativas(r, opts).alertas.length > 0;
+    }
+    return true;
+  });
+}
