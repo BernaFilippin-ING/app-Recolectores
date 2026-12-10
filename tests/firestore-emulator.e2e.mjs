@@ -5,6 +5,26 @@ const PROJECT_ID = 'recorrido-basureros';
 const DOC_PREFIX = `projects/${PROJECT_ID}/databases/(default)/documents`;
 const BASE_URL = `http://${EMULATOR_HOST}/v1`;
 
+function buildEmulatorUserJwt(uid = 'sup_e2e', email = 'supervisor@test.local') {
+  const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    iss: `https://securetoken.google.com/${PROJECT_ID}`,
+    aud: PROJECT_ID,
+    auth_time: 1700000000,
+    user_id: uid,
+    sub: uid,
+    iat: 1700000000,
+    exp: 4102444800,
+    email,
+    email_verified: true,
+    firebase: {
+      identities: { email: [email] },
+      sign_in_provider: 'password'
+    }
+  })).toString('base64url');
+  return `${header}.${payload}.`;
+}
+
 async function requestJson(url, options = {}) {
   const res = await fetch(url, {
     ...options,
@@ -266,35 +286,45 @@ async function run() {
   const incDel = await requestJson(`${BASE_URL}/${DOC_PREFIX}/incidencias/${incId}`, { method: 'DELETE' });
   assert.equal(incDel.status, 403, `Se esperaba 403 en DELETE de incidencias, llegó ${incDel.status}`);
 
-  // 8. Verificar colección config/flota (escritura/lectura válida, otro doc rechazado, lista vacía rechazada, DELETE prohibido)
-  const flotaOk = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
-    method: 'PATCH',
-    body: JSON.stringify({
-      fields: {
-        camiones: {
-          arrayValue: {
-            values: [
-              {
-                mapValue: {
-                  fields: {
-                    nombre: { stringValue: 'Camión 1' },
-                    color: { stringValue: '#1a7a4a' },
-                    activo: { booleanValue: true }
-                  }
+  // 8. Verificar colección config/flota (requiere Auth para escritura, lectura abierta para choferes)
+  const supToken = buildEmulatorUserJwt();
+  const flotaPayload = {
+    fields: {
+      camiones: {
+        arrayValue: {
+          values: [
+            {
+              mapValue: {
+                fields: {
+                  nombre: { stringValue: 'Camión 1' },
+                  color: { stringValue: '#1a7a4a' },
+                  activo: { booleanValue: true }
                 }
               }
-            ]
-          }
-        },
-        zonas: {
-          arrayValue: {
-            values: [{ stringValue: 'Zona Norte' }]
-          }
+            }
+          ]
+        }
+      },
+      zonas: {
+        arrayValue: {
+          values: [{ stringValue: 'Zona Norte' }]
         }
       }
-    })
+    }
+  };
+
+  const flotaSinAuth = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
+    method: 'PATCH',
+    body: JSON.stringify(flotaPayload)
   });
-  assert.equal(flotaOk.ok, true, `Error guardando config/flota: ${JSON.stringify(flotaOk.body)}`);
+  assert.equal(flotaSinAuth.status, 403, `Se esperaba 403 guardando config/flota sin Auth, llegó ${flotaSinAuth.status}`);
+
+  const flotaOk = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${supToken}` },
+    body: JSON.stringify(flotaPayload)
+  });
+  assert.equal(flotaOk.ok, true, `Error guardando config/flota autenticado: ${JSON.stringify(flotaOk.body)}`);
 
   const flotaRead = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`);
   assert.equal(flotaRead.ok, true);
@@ -302,6 +332,7 @@ async function run() {
 
   const configOtro = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/otro_doc`, {
     method: 'PATCH',
+    headers: { Authorization: `Bearer ${supToken}` },
     body: JSON.stringify({
       fields: {
         camiones: { arrayValue: { values: [{ stringValue: 'X' }] } },
@@ -313,6 +344,7 @@ async function run() {
 
   const flotaVacia = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
     method: 'PATCH',
+    headers: { Authorization: `Bearer ${supToken}` },
     body: JSON.stringify({
       fields: {
         camiones: { arrayValue: { values: [] } },
@@ -322,8 +354,41 @@ async function run() {
   });
   assert.equal(flotaVacia.status, 403, `Se esperaba 403 para camiones vacío, llegó ${flotaVacia.status}`);
 
-  const flotaDel = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, { method: 'DELETE' });
+  const flotaDel = await requestJson(`${BASE_URL}/${DOC_PREFIX}/config/flota`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${supToken}` }
+  });
   assert.equal(flotaDel.status, 403, `Se esperaba 403 en DELETE de config/flota, llegó ${flotaDel.status}`);
+
+  // 9. Verificar cierre remoto en recorridos (sin Auth rechazado, con Auth aceptado)
+  const cierreSinAuth = await requestJson(
+    `${BASE_URL}/${DOC_PREFIX}/recorridos/${recId}?updateMask.fieldPaths=estado&updateMask.fieldPaths=nota`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        fields: {
+          estado: { stringValue: 'finalizado' },
+          nota: { stringValue: 'Finalizado remotamente por el supervisor' }
+        }
+      })
+    }
+  );
+  assert.equal(cierreSinAuth.status, 403, `Se esperaba 403 al finalizar remotamente sin Auth, llegó ${cierreSinAuth.status}`);
+
+  const cierreConAuth = await requestJson(
+    `${BASE_URL}/${DOC_PREFIX}/recorridos/${recId}?updateMask.fieldPaths=estado&updateMask.fieldPaths=nota`,
+    {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${supToken}` },
+      body: JSON.stringify({
+        fields: {
+          estado: { stringValue: 'finalizado' },
+          nota: { stringValue: 'Finalizado remotamente por el supervisor' }
+        }
+      })
+    }
+  );
+  assert.equal(cierreConAuth.ok, true, `Error al finalizar remotamente con Auth: ${JSON.stringify(cierreConAuth.body)}`);
 
   console.log('E2E Firestore Emulator OK: todas las aserciones pasaron.');
 }

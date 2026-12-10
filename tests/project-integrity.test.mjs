@@ -154,3 +154,18 @@ test('TrackingService migrado a FusedLocationProviderClient con fallback a Locat
   assert.equal(pluginJava.includes('"locationEngine"'), true,
     'TrackingPlugin.getTrackingStatus debe exponer locationEngine');
 });
+
+test('Panel Supervisor exige login Firebase Auth y firestore.rules protege config/flota', () => {
+  const supHtml = fs.readFileSync(path.join(ROOT, 'www/supervisor_1.html'), 'utf8');
+  assert.equal(supHtml.includes('firebase-auth.js'), true);
+  assert.equal(supHtml.includes('id="auth-gate"'), true);
+  assert.equal(supHtml.includes('id="form-login-supervisor"'), true);
+  assert.equal(supHtml.includes('id="inp-auth-email"'), true);
+  assert.equal(supHtml.includes('id="inp-auth-password"'), true);
+  assert.equal(supHtml.includes('id="btn-auth-login"'), true);
+  assert.equal(supHtml.includes('id="btn-cerrar-sesion"'), true);
+
+  const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+  assert.equal(rules.includes('allow create, update: if request.auth != null'), true,
+    'firestore.rules debe exigir request.auth != null para modificar config/flota');
+});

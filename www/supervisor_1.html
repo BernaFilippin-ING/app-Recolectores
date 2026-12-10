@@ -822,9 +822,184 @@
       display: none;
     }
   }
+
+  /* ── Auth Gate y sesión ── */
+  .auth-user-pill {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--texto-sec);
+    background: var(--fondo);
+    border: 1px solid var(--borde);
+    border-radius: 20px;
+    padding: 4px 10px;
+    max-width: 180px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .btn-logout-header {
+    color: var(--rojo);
+    border-color: #fecaca;
+    background: #fef2f2;
+  }
+  .btn-logout-header:hover {
+    background: #fee2e2;
+    border-color: #fca5a5;
+    color: var(--rojo);
+  }
+  @media (max-width: 640px) {
+    .auth-user-pill { display: none !important; }
+  }
+
+  .auth-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    background: linear-gradient(135deg, #f3f4f6 0%, #e8f5ee 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .auth-gate.oculto { display: none; }
+  .auth-loading-box {
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 14px;
+    padding: 18px 24px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--texto-sec);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+  }
+  .auth-card {
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 18px;
+    width: 100%;
+    max-width: 380px;
+    padding: 28px 24px 24px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.12);
+  }
+  .auth-card-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .auth-card-head .header-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+  .auth-card-head .header-logo svg { width: 21px; height: 21px; }
+  .auth-card-title { font-size: 18px; font-weight: 700; color: var(--texto); }
+  .auth-card-sub { font-size: 12px; color: var(--texto-sec); margin-top: 2px; }
+  .auth-alert {
+    display: none;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.4;
+    margin-bottom: 14px;
+  }
+  .auth-alert.visible { display: block; }
+  .auth-alert.error { background: #fef2f2; color: var(--rojo); border: 1px solid #fecaca; }
+  .auth-alert.ok { background: var(--verde-claro); color: var(--verde); border: 1px solid #a7f3d0; }
+  .auth-field { margin-bottom: 12px; }
+  .auth-field label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--texto-sec);
+    margin-bottom: 5px;
+  }
+  .auth-field input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    background: var(--fondo);
+    color: var(--texto);
+  }
+  .auth-field input:focus {
+    outline: none;
+    border-color: var(--verde);
+    background: #fff;
+  }
+  .auth-submit-btn {
+    width: 100%;
+    padding: 12px 16px;
+    background: var(--verde);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 4px;
+    transition: opacity 0.15s;
+  }
+  .auth-submit-btn:disabled { opacity: 0.6; cursor: default; }
+  .auth-reset-btn {
+    width: 100%;
+    margin-top: 10px;
+    padding: 8px;
+    background: none;
+    border: none;
+    color: var(--texto-sec);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .auth-reset-btn:hover { color: var(--verde); }
 </style>
 </head>
 <body>
+
+<div class="auth-gate" id="auth-gate">
+  <div class="auth-loading-box" id="auth-loading">
+    <div class="cal-spinner"></div>
+    <span>Verificando sesión...</span>
+  </div>
+  <div class="auth-card" id="auth-card" style="display:none;">
+    <div class="auth-card-head">
+      <div class="header-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+          <path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/>
+          <circle cx="5.5" cy="18.5" r="2.5"/>
+          <circle cx="18.5" cy="18.5" r="2.5"/>
+        </svg>
+      </div>
+      <div>
+        <div class="auth-card-title">Panel Supervisor</div>
+        <div class="auth-card-sub">Iniciá sesión con tu cuenta autorizada</div>
+      </div>
+    </div>
+    <div class="auth-alert" id="auth-alert"></div>
+    <form id="form-login-supervisor" novalidate>
+      <div class="auth-field">
+        <label for="inp-auth-email">Correo electrónico</label>
+        <input type="email" id="inp-auth-email" autocomplete="username" placeholder="supervisor@municipio.gob.ar" required />
+      </div>
+      <div class="auth-field">
+        <label for="inp-auth-password">Contraseña</label>
+        <input type="password" id="inp-auth-password" autocomplete="current-password" placeholder="••••••••" required />
+      </div>
+      <button type="submit" class="auth-submit-btn" id="btn-auth-login">Ingresar al panel</button>
+    </form>
+    <button type="button" class="auth-reset-btn" id="btn-auth-reset">¿Olvidaste tu contraseña?</button>
+  </div>
+</div>
 
 <header>
   <div class="header-left">
@@ -844,7 +1019,9 @@
     </div>
   </div>
   <div class="header-right">
+    <span class="auth-user-pill" id="auth-user-email" style="display:none;"></span>
     <button type="button" class="btn-flota-header" id="btn-config-flota" onclick="abrirModalFlota()">Flota</button>
+    <button type="button" class="btn-flota-header btn-logout-header" id="btn-cerrar-sesion" style="display:none;" onclick="cerrarSesionSupervisor()">Salir</button>
     <div class="live-badge"><span class="live-dot"></span> En vivo</div>
     <span id="hora-live" style="font-size:13px; font-family:'DM Mono',monospace; color:var(--texto-sec);">--:--</span>
   </div>
@@ -1037,6 +1214,10 @@
     connectFirestoreEmulator, getDocs, writeBatch, doc, setDoc
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   import {
+    getAuth, onAuthStateChanged, signInWithEmailAndPassword,
+    signOut, sendPasswordResetEmail, connectAuthEmulator
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import {
     normalizarVehiculoId,
     fechaLocalISO,
     horaLocalHHMM,
@@ -1044,6 +1225,9 @@
     formatTiempo,
     escapeHtml,
     resolverConfigEmulador,
+    resolverUrlAuthEmulador,
+    validarCredencialesLogin,
+    traducirErrorAuth,
     formatearEstadoBateria,
     TIPOS_INCIDENCIA,
     evaluarAlertasOperativas,
@@ -1069,6 +1253,7 @@
 
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
+  const auth = getAuth(app);
 
   const isNativePlatform = typeof Capacitor !== 'undefined' && typeof Capacitor.isNativePlatform === 'function' && Capacitor.isNativePlatform();
   const emuConfig = resolverConfigEmulador({
@@ -1081,6 +1266,10 @@
 
   if (emuConfig.useEmulator) {
     connectFirestoreEmulator(db, emuConfig.host, emuConfig.port);
+    const authEmuUrl = resolverUrlAuthEmulador(emuConfig);
+    if (authEmuUrl) {
+      connectAuthEmulator(auth, authEmuUrl, { disableWarnings: true });
+    }
   }
 
   const mapa = L.map('mapa', { zoomControl: false }).setView([-37.3217, -59.1332], 13);
@@ -1097,13 +1286,6 @@
     return obtenerColorCamion(camion, flotaConfig.camiones);
   }
 
-  onSnapshot(doc(db, 'config', 'flota'), (snap) => {
-    if (!snap.exists()) return;
-    flotaConfig = normalizarConfigFlota(snap.data());
-    renderSidebar();
-    renderMapa();
-  }, () => {});
-
   let capas = {};
   let markers = {};
   let incidenciaMarkers = [];
@@ -1115,6 +1297,7 @@
   let puntosPorRecorrido = {};
   let incidenciasDia = [];
   let recorridosData = {};
+  let unsubscribeFlota = null;
   let unsubscribeRecorridos = null;
   let unsubscribeLiveStatus = null;
   let unsubscribeIncidencias = null;
@@ -1829,7 +2012,145 @@
       });
   }
 
-  cargarDatosPorFecha(fechaFiltro);
+  function mostrarAlertaAuth(mensaje, tipo = 'error') {
+    const el = document.getElementById('auth-alert');
+    if (!el) return;
+    if (!mensaje) {
+      el.textContent = '';
+      el.className = 'auth-alert';
+      return;
+    }
+    el.textContent = mensaje;
+    el.className = `auth-alert visible ${tipo}`;
+  }
+
+  function iniciarSuscripcionesSupervisor() {
+    if (!unsubscribeFlota) {
+      unsubscribeFlota = onSnapshot(doc(db, 'config', 'flota'), (snap) => {
+        if (!snap.exists()) return;
+        flotaConfig = normalizarConfigFlota(snap.data());
+        renderSidebar();
+        renderMapa();
+      }, () => {});
+    }
+    cargarDatosPorFecha(fechaFiltro);
+    setTimeout(() => mapa.invalidateSize(), 80);
+  }
+
+  function detenerSuscripcionesSupervisor() {
+    if (unsubscribeFlota) {
+      unsubscribeFlota();
+      unsubscribeFlota = null;
+    }
+    if (unsubscribeRecorridos) {
+      unsubscribeRecorridos();
+      unsubscribeRecorridos = null;
+    }
+    if (unsubscribeLiveStatus) {
+      unsubscribeLiveStatus();
+      unsubscribeLiveStatus = null;
+    }
+    if (unsubscribeIncidencias) {
+      unsubscribeIncidencias();
+      unsubscribeIncidencias = null;
+    }
+    limpiarSuscripcionesRutas();
+    cerrarModalFlota();
+    cerrarCalendario();
+    recorridosMeta = {};
+    liveStatusByVehiculo = {};
+    puntosPorRecorrido = {};
+    incidenciasDia = [];
+    recorridosData = {};
+    camionSeleccionado = null;
+    resetearTimeline(null);
+    renderSidebar();
+    renderMapa();
+  }
+
+  onAuthStateChanged(auth, (user) => {
+    const gate = document.getElementById('auth-gate');
+    const loading = document.getElementById('auth-loading');
+    const card = document.getElementById('auth-card');
+    const pill = document.getElementById('auth-user-email');
+    const btnLogout = document.getElementById('btn-cerrar-sesion');
+
+    if (loading) loading.style.display = 'none';
+
+    if (user) {
+      if (gate) gate.classList.add('oculto');
+      if (pill) {
+        pill.textContent = user.email || 'Supervisor';
+        pill.style.display = 'inline-block';
+      }
+      if (btnLogout) btnLogout.style.display = 'inline-block';
+      const pwd = document.getElementById('inp-auth-password');
+      if (pwd) pwd.value = '';
+      mostrarAlertaAuth('');
+      iniciarSuscripcionesSupervisor();
+    } else {
+      detenerSuscripcionesSupervisor();
+      if (pill) {
+        pill.textContent = '';
+        pill.style.display = 'none';
+      }
+      if (btnLogout) btnLogout.style.display = 'none';
+      if (card) card.style.display = 'block';
+      if (gate) gate.classList.remove('oculto');
+    }
+  });
+
+  document.getElementById('form-login-supervisor').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('inp-auth-email').value;
+    const password = document.getElementById('inp-auth-password').value;
+    const valid = validarCredencialesLogin(email, password);
+    if (!valid.valido) {
+      mostrarAlertaAuth(valid.mensaje, 'error');
+      return;
+    }
+
+    const btn = document.getElementById('btn-auth-login');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Ingresando...';
+    }
+    mostrarAlertaAuth('');
+
+    try {
+      await signInWithEmailAndPassword(auth, valid.email, password);
+    } catch (err) {
+      mostrarAlertaAuth(traducirErrorAuth(err), 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Ingresar al panel';
+      }
+    }
+  });
+
+  document.getElementById('btn-auth-reset').addEventListener('click', async () => {
+    const email = (document.getElementById('inp-auth-email').value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      mostrarAlertaAuth('Ingresá tu correo arriba para enviarte el enlace de recuperación.', 'error');
+      return;
+    }
+    mostrarAlertaAuth('');
+    try {
+      await sendPasswordResetEmail(auth, email);
+      mostrarAlertaAuth(`Si ${email} está registrado, recibirás un correo para restablecer tu contraseña.`, 'ok');
+    } catch (err) {
+      mostrarAlertaAuth(traducirErrorAuth(err), 'error');
+    }
+  });
+
+  window.cerrarSesionSupervisor = async function() {
+    try {
+      await signOut(auth);
+    } catch (e) {
+      alert('No se pudo cerrar sesión: ' + (e.message || e));
+    }
+  };
 
   window.centrarMapa = function() {
     const activos = Object.values(recorridosData).filter(r => r.ultimaUbicacion);
@@ -1854,6 +2175,10 @@
   };
 
   window.finalizarTurnoRemoto = async function() {
+    if (!auth.currentUser) {
+      alert('Debés iniciar sesión como supervisor para realizar esta acción.');
+      return;
+    }
     if (!camionSeleccionado || !recorridosData[camionSeleccionado]) return;
     const r = recorridosData[camionSeleccionado];
     if (!esEstadoEnCurso(r.estado)) return;
@@ -2026,6 +2351,10 @@
   };
 
   window.guardarFlotaConfig = async function() {
+    if (!auth.currentUser) {
+      alert('Debés iniciar sesión como supervisor para realizar esta acción.');
+      return;
+    }
     const btn = document.getElementById('btn-guardar-flota');
     if (btn) btn.disabled = true;
     try {

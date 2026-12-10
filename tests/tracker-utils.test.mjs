@@ -22,7 +22,11 @@ import {
   horaLocalHHMMSS,
   VELOCIDADES_TIMELINE,
   obtenerEstadoTimeline,
-  ordenarPuntosPorTimestamp
+  ordenarPuntosPorTimestamp,
+  AUTH_EMULATOR_PORT,
+  resolverUrlAuthEmulador,
+  validarCredencialesLogin,
+  traducirErrorAuth
 } from '../www/js/tracker-utils.js';
 
 test('normalizarVehiculoId elimina acentos y normaliza espacios', () => {
@@ -315,4 +319,37 @@ test('horaLocalHHMMSS y obtenerEstadoTimeline dividen recorrido y calculan hora,
   // Límites fuera de rango
   assert.equal(obtenerEstadoTimeline(puntosDesordenados, -10).indiceActual, 0);
   assert.equal(obtenerEstadoTimeline(puntosDesordenados, 999).indiceActual, 2);
+});
+
+test('resolverUrlAuthEmulador, validarCredencialesLogin y traducirErrorAuth validan y traducen correctamente', () => {
+  assert.equal(AUTH_EMULATOR_PORT, 9099);
+  assert.equal(
+    resolverUrlAuthEmulador({ useEmulator: true, host: 'localhost', port: 8080 }),
+    'http://localhost:9099'
+  );
+  assert.equal(
+    resolverUrlAuthEmulador({ useEmulator: false, host: null, port: null }),
+    null
+  );
+
+  assert.deepEqual(validarCredencialesLogin('correo-invalido', '123456'), {
+    valido: false,
+    email: '',
+    mensaje: 'Ingresá un correo electrónico válido.'
+  });
+  assert.deepEqual(validarCredencialesLogin(' sup@muni.gob.ar ', '123'), {
+    valido: false,
+    email: 'sup@muni.gob.ar',
+    mensaje: 'La contraseña debe tener al menos 6 caracteres.'
+  });
+  assert.deepEqual(validarCredencialesLogin(' sup@muni.gob.ar ', 'clave123'), {
+    valido: true,
+    email: 'sup@muni.gob.ar',
+    mensaje: ''
+  });
+
+  assert.equal(traducirErrorAuth({ code: 'auth/invalid-credential' }), 'Correo o contraseña incorrectos.');
+  assert.match(traducirErrorAuth('auth/too-many-requests'), /Demasiados intentos/);
+  assert.match(traducirErrorAuth('auth/configuration-not-found'), /Firebase Console/);
+  assert.match(traducirErrorAuth('auth/otro-codigo'), /No se pudo iniciar sesión/);
 });

@@ -519,3 +519,53 @@ export function obtenerEstadoTimeline(puntos, indice = null) {
     enFinal
   };
 }
+
+export const AUTH_EMULATOR_PORT = 9099;
+
+export function resolverUrlAuthEmulador(emuConfig, authPort = AUTH_EMULATOR_PORT) {
+  if (emuConfig?.useEmulator && emuConfig?.host) {
+    return `http://${emuConfig.host}:${authPort}`;
+  }
+  return null;
+}
+
+export function validarCredencialesLogin(email, password) {
+  const limpio = typeof email === 'string' ? email.trim() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpio)) {
+    return { valido: false, email: '', mensaje: 'Ingresá un correo electrónico válido.' };
+  }
+  if (typeof password !== 'string' || password.length < 6) {
+    return { valido: false, email: limpio, mensaje: 'La contraseña debe tener al menos 6 caracteres.' };
+  }
+  return { valido: true, email: limpio, mensaje: '' };
+}
+
+export function traducirErrorAuth(errorOrCode) {
+  const raw = typeof errorOrCode === 'string'
+    ? errorOrCode
+    : (typeof errorOrCode?.code === 'string' ? errorOrCode.code : '');
+  const code = raw.toLowerCase();
+
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+    case 'auth/invalid-login-credentials':
+      return 'Correo o contraseña incorrectos.';
+    case 'auth/invalid-email':
+      return 'Ingresá un correo electrónico válido.';
+    case 'auth/missing-password':
+      return 'Ingresá tu contraseña.';
+    case 'auth/user-disabled':
+      return 'Esta cuenta de supervisor está deshabilitada.';
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos fallidos. Esperá unos minutos antes de reintentar.';
+    case 'auth/network-request-failed':
+      return 'Error de red al verificar credenciales. Revisá tu conexión.';
+    case 'auth/configuration-not-found':
+    case 'auth/operation-not-allowed':
+      return 'Falta habilitar el acceso con Correo/Contraseña en Firebase Console (Authentication → Sign-in method).';
+    default:
+      return 'No se pudo iniciar sesión. Verificá tus credenciales e intentá nuevamente.';
+  }
+}

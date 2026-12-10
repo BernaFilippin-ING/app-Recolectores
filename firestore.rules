@@ -39,7 +39,10 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if (!('estado' in request.resource.data) || validEstado(request.resource.data.estado))
         && (!('ultimaUbicacion' in request.resource.data)
-          || validCoords(request.resource.data.ultimaUbicacion.lat, request.resource.data.ultimaUbicacion.lng));
+          || validCoords(request.resource.data.ultimaUbicacion.lat, request.resource.data.ultimaUbicacion.lng))
+        && (!('nota' in request.resource.data)
+          || request.resource.data.nota != 'Finalizado remotamente por el supervisor'
+          || request.auth != null);
       allow delete: if false;
     }
 
@@ -60,7 +63,8 @@ service cloud.firestore {
 
     match /config/{configId} {
       allow read: if configId == 'flota';
-      allow create, update: if configId == 'flota'
+      allow create, update: if request.auth != null
+        && configId == 'flota'
         && request.resource.data.camiones is list
         && request.resource.data.camiones.size() > 0
         && request.resource.data.camiones.size() <= 50
