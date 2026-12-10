@@ -27,7 +27,11 @@ import {
   resolverUrlAuthEmulador,
   validarCredencialesLogin,
   traducirErrorAuth,
-  filtrarRecorridosSupervisor
+  filtrarRecorridosSupervisor,
+  CENTRO_MAPA_DEFAULT,
+  resolverEstadoRecorridoPorFecha,
+  extraerCoordenadasRecorridos,
+  extraerMesesConHistorial
 } from '../www/js/tracker-utils.js';
 
 test('normalizarVehiculoId elimina acentos y normaliza espacios', () => {
@@ -395,4 +399,44 @@ test('filtrarRecorridosSupervisor filtra por todos, activos, finalizados y alert
     filtrarRecorridosSupervisor(entradas, 'alertas', { ahora }).map(([id]) => id),
     ['rec_alerta']
   );
+});
+
+test('utilidades de historial viejo, coordenadas y meses rápidos funcionan correctamente', () => {
+  assert.deepEqual(CENTRO_MAPA_DEFAULT, [-36.8927, -60.3225]);
+
+  assert.equal(resolverEstadoRecorridoPorFecha('activo', '2026-04-20', '2026-12-10'), 'finalizado');
+  assert.equal(resolverEstadoRecorridoPorFecha('pausado', '2026-07-26', '2026-12-10'), 'finalizado');
+  assert.equal(resolverEstadoRecorridoPorFecha('activo', '2026-12-10', '2026-12-10'), 'activo');
+  assert.equal(resolverEstadoRecorridoPorFecha('finalizado', '2026-12-10', '2026-12-10'), 'finalizado');
+
+  const sinCoords = extraerCoordenadasRecorridos([{ estado: 'finalizado', puntos: [] }]);
+  assert.equal(sinCoords.tieneCoords, false);
+  assert.deepEqual(sinCoords.centro, CENTRO_MAPA_DEFAULT);
+
+  const conCoords = extraerCoordenadasRecorridos([
+    {
+      ultimaUbicacion: { lat: -36.8976, lng: -60.3293 },
+      puntos: [
+        { lat: -36.9116, lng: -60.3348 },
+        { lat: 'invalido', lng: -60.33 }
+      ]
+    }
+  ]);
+  assert.equal(conCoords.tieneCoords, true);
+  assert.equal(conCoords.totalCoords, 2);
+  assert.ok(conCoords.minLat < -36.91 && conCoords.maxLat > -36.90);
+
+  const meses = extraerMesesConHistorial([
+    '2026-04-19',
+    '2026-04-20',
+    '2026-07-26',
+    '2026-12-05',
+    'fecha_invalida',
+    null
+  ]);
+  assert.deepEqual(meses, [
+    { key: '2026-12', anio: 2026, mes: 11 },
+    { key: '2026-07', anio: 2026, mes: 6 },
+    { key: '2026-04', anio: 2026, mes: 3 }
+  ]);
 });

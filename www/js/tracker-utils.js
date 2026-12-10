@@ -589,3 +589,98 @@ export function filtrarRecorridosSupervisor(recorridosEntries = [], filtro = 'to
     return true;
   });
 }
+
+export const CENTRO_MAPA_DEFAULT = [-36.8927, -60.3225];
+
+export function resolverEstadoRecorridoPorFecha(estado, fechaRecorrido, hoyISO) {
+  if (
+    typeof fechaRecorrido === 'string' &&
+    typeof hoyISO === 'string' &&
+    fechaRecorrido < hoyISO &&
+    (estado === 'activo' || estado === 'pausado')
+  ) {
+    return 'finalizado';
+  }
+  return estado || 'inactivo';
+}
+
+export function extraerCoordenadasRecorridos(recorridos = []) {
+  if (!Array.isArray(recorridos)) {
+    return {
+      tieneCoords: false,
+      totalCoords: 0,
+      minLat: null,
+      maxLat: null,
+      minLng: null,
+      maxLng: null,
+      centro: CENTRO_MAPA_DEFAULT
+    };
+  }
+
+  let totalCoords = 0;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+
+  const registrar = (lat, lng) => {
+    if (
+      typeof lat === 'number' && typeof lng === 'number' &&
+      Number.isFinite(lat) && Number.isFinite(lng) &&
+      lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+    ) {
+      totalCoords++;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+    }
+  };
+
+  for (const r of recorridos) {
+    if (!r) continue;
+    if (r.ultimaUbicacion) {
+      registrar(r.ultimaUbicacion.lat, r.ultimaUbicacion.lng);
+    }
+    if (Array.isArray(r.puntos)) {
+      for (const p of r.puntos) {
+        if (p) registrar(p.lat, p.lng);
+      }
+    }
+  }
+
+  if (totalCoords === 0) {
+    return {
+      tieneCoords: false,
+      totalCoords: 0,
+      minLat: null,
+      maxLat: null,
+      minLng: null,
+      maxLng: null,
+      centro: CENTRO_MAPA_DEFAULT
+    };
+  }
+
+  return {
+    tieneCoords: true,
+    totalCoords,
+    minLat,
+    maxLat,
+    minLng,
+    maxLng,
+    centro: [(minLat + maxLat) / 2, (minLng + maxLng) / 2]
+  };
+}
+
+export function extraerMesesConHistorial(fechas = []) {
+  const vistos = new Map();
+  for (const fecha of fechas || []) {
+    if (typeof fecha !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
+    const [y, m] = fecha.split('-');
+    const key = `${y}-${m}`;
+    if (!vistos.has(key)) {
+      vistos.set(key, { key, anio: Number(y), mes: Number(m) - 1 });
+    }
+  }
+  return Array.from(vistos.values()).sort((a, b) => b.key.localeCompare(a.key));
+}

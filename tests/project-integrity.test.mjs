@@ -171,9 +171,13 @@ test('Panel Supervisor exige login Firebase Auth y firestore.rules protege confi
   assert.equal(supHtml.includes('id="header-live-dot"'), true);
   assert.equal(supHtml.includes('id="btn-config-flota"'), true);
   assert.equal(supHtml.includes('<div class="live-badge"'), false);
+  assert.equal(supHtml.includes('id="cal-meses-rapidos"'), true);
+  assert.equal(supHtml.includes('extraerCoordenadasRecorridos'), true);
   assert.equal(supHtml.includes('100dvh'), true);
 
   const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+  assert.equal(rules.includes('match /rutas_historial/{recorridoId}'), true,
+    'firestore.rules debe permitir lectura del historial antiguo en rutas_historial/{recorridoId}');
   assert.equal(rules.includes('allow create, update: if request.auth != null'), true,
     'firestore.rules debe exigir request.auth != null para modificar config/flota');
 });

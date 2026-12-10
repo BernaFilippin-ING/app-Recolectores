@@ -390,6 +390,20 @@ async function run() {
   );
   assert.equal(cierreConAuth.ok, true, `Error al finalizar remotamente con Auth: ${JSON.stringify(cierreConAuth.body)}`);
 
+  // 10. Verificar lectura permitida en rutas_historial/{recorridoId} legado y escritura bloqueada
+  const legacyList = await requestJson(`${BASE_URL}/${DOC_PREFIX}/rutas_historial`);
+  assert.equal(legacyList.status, 200, `Se esperaba 200 leyendo rutas_historial raíz, llegó ${legacyList.status}`);
+
+  const legacyWrite = await requestJson(`${BASE_URL}/${DOC_PREFIX}/rutas_historial/legacy_doc_1`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      fields: {
+        fecha: { stringValue: '2026-06-25' }
+      }
+    })
+  });
+  assert.equal(legacyWrite.status, 403, `Se esperaba 403 escribiendo en rutas_historial raíz, llegó ${legacyWrite.status}`);
+
   console.log('E2E Firestore Emulator OK: todas las aserciones pasaron.');
 }
 

@@ -186,6 +186,35 @@
   .cal-nav-btn:hover { background: var(--verde-claro); color: var(--verde); }
   .cal-nav-btn svg { width: 16px; height: 16px; }
 
+  .cal-meses-rapidos {
+    display: flex;
+    gap: 6px;
+    padding: 4px 20px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cal-meses-rapidos::-webkit-scrollbar { display: none; }
+  .cal-mes-chip {
+    border: 1px solid var(--borde);
+    background: var(--fondo);
+    color: var(--texto-sec);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: 'DM Mono', monospace;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .cal-mes-chip:hover { background: var(--gris-claro); color: var(--texto); }
+  .cal-mes-chip.activo {
+    background: var(--verde);
+    color: #fff;
+    border-color: var(--verde);
+  }
+
   .cal-weekdays {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
@@ -1378,6 +1407,7 @@
         </button>
       </div>
     </div>
+    <div class="cal-meses-rapidos" id="cal-meses-rapidos"></div>
     <div class="cal-weekdays">
       <div class="cal-weekday">Lu</div><div class="cal-weekday">Ma</div><div class="cal-weekday">Mi</div>
       <div class="cal-weekday">Ju</div><div class="cal-weekday">Vi</div><div class="cal-weekday">Sá</div>
@@ -1433,7 +1463,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import {
     getFirestore, collection, query, where, orderBy, onSnapshot,
-    connectFirestoreEmulator, getDocs, writeBatch, doc, setDoc
+    connectFirestoreEmulator, getDocs, getDoc, writeBatch, doc, setDoc, limit
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   import {
     getAuth, onAuthStateChanged, signInWithEmailAndPassword,
@@ -1462,7 +1492,11 @@
     VELOCIDADES_TIMELINE,
     obtenerEstadoTimeline,
     ordenarPuntosPorTimestamp,
-    filtrarRecorridosSupervisor
+    filtrarRecorridosSupervisor,
+    CENTRO_MAPA_DEFAULT,
+    resolverEstadoRecorridoPorFecha,
+    extraerCoordenadasRecorridos,
+    extraerMesesConHistorial
   } from "./js/tracker-utils.js";
 
   const firebaseConfig = {
@@ -1495,7 +1529,7 @@
     }
   }
 
-  const mapa = L.map('mapa', { zoomControl: false }).setView([-37.3217, -59.1332], 13);
+  const mapa = L.map('mapa', { zoomControl: false }).setView(CENTRO_MAPA_DEFAULT, 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© OpenStreetMap'
   }).addTo(mapa);
@@ -1516,6 +1550,7 @@
 
   let filtroCamiones = 'todos';
   let resumenMinimizado = false;
+  let pendingAutoCenter = false;
 
   let flotaConfig = normalizarConfigFlota(FLOTA_DEFAULT);
   let flotaDraft = normalizarConfigFlota(FLOTA_DEFAULT);
@@ -1578,23 +1613,35 @@
 
   function reconstruirRecorridosCombinados() {
     const combinados = {};
-    const esHoy = fechaFiltro === fechaLocalISO();
+    const hoy = fechaLocalISO();
+    const esHoy = fechaFiltro === hoy;
 
     for (const [id, meta] of Object.entries(recorridosMeta)) {
       const vehiculoId = meta.vehiculoId || normalizarVehiculoId(meta.camion);
       const live = esHoy ? liveStatusByVehiculo[vehiculoId] : null;
       const aplicaLive = live && (!live.recorridoId || live.recorridoId === id);
 
-      const ultimaUbicacion = (aplicaLive && typeof live.lat === 'number' && typeof live.lng === 'number')
-        ? {
-            lat: live.lat,
-            lng: live.lng,
-            precision: live.accuracy ?? meta.ultimaUbicacion?.precision ?? 0,
-            ts: live.ts ?? meta.ultimaUbicacion?.ts ?? 0,
-            batteryLevel: typeof live.batteryLevel === 'number' ? live.batteryLevel : meta.ultimaUbicacion?.batteryLevel,
-            batteryCharging: typeof live.batteryCharging === 'boolean' ? live.batteryCharging : meta.ultimaUbicacion?.batteryCharging
-          }
-        : meta.ultimaUbicacion || null;
+      const puntosHistorial = puntosPorRecorrido[id];
+      const puntos = (puntosHistorial && puntosHistorial.length > 0)
+        ? puntosHistorial
+        : (meta.puntos || []);
+
+      const puntosOrdenados = ordenarPuntosPorTimestamp(puntos);
+      const ultimoPunto = puntosOrdenados.length > 0 ? puntosOrdenados[puntosOrdenados.length - 1] : null;
+
+      let ultimaUbicacion = meta.ultimaUbicacion || null;
+      if (aplicaLive && typeof live.lat === 'number' && typeof live.lng === 'number') {
+        ultimaUbicacion = {
+          lat: live.lat,
+          lng: live.lng,
+          precision: live.accuracy ?? meta.ultimaUbicacion?.precision ?? 0,
+          ts: live.ts ?? meta.ultimaUbicacion?.ts ?? 0,
+          batteryLevel: typeof live.batteryLevel === 'number' ? live.batteryLevel : meta.ultimaUbicacion?.batteryLevel,
+          batteryCharging: typeof live.batteryCharging === 'boolean' ? live.batteryCharging : meta.ultimaUbicacion?.batteryCharging
+        };
+      } else if ((!ultimaUbicacion || typeof ultimaUbicacion.lat !== 'number' || typeof ultimaUbicacion.lng !== 'number') && ultimoPunto) {
+        ultimaUbicacion = ultimoPunto;
+      }
 
       const batteryLevel = (aplicaLive && typeof live?.batteryLevel === 'number')
         ? live.batteryLevel
@@ -1603,15 +1650,13 @@
         ? live.batteryCharging
         : Boolean(ultimaUbicacion?.batteryCharging);
 
-      const puntosHistorial = puntosPorRecorrido[id];
-      const puntos = (puntosHistorial && puntosHistorial.length > 0)
-        ? puntosHistorial
-        : (meta.puntos || []);
+      const estadoRaw = (aplicaLive && esEstadoEnCurso(meta.estado) && live.estado) ? live.estado : meta.estado;
+      const estado = resolverEstadoRecorridoPorFecha(estadoRaw, meta.fecha || fechaFiltro, hoy);
 
       combinados[id] = {
         ...meta,
         vehiculoId,
-        estado: (aplicaLive && esEstadoEnCurso(meta.estado) && live.estado) ? live.estado : meta.estado,
+        estado,
         ultimaUbicacion,
         batteryLevel,
         batteryCharging,
@@ -1876,18 +1921,39 @@
             capas[id].push(linea);
           }
 
-          if (recorrido.ultimaUbicacion && esEstadoEnCurso(recorrido.estado)) {
-            const evalAlertas = evaluarAlertasOperativas({ ...recorrido, puntos });
-            const bordeColor = evalAlertas.sinSenal ? '#c0392b' : (evalAlertas.paradaProlongada ? '#e6a817' : '#fff');
-            const batFmt = formatearEstadoBateria(recorrido.batteryLevel, recorrido.batteryCharging);
-            const batHtml = batFmt.nivelClase !== 'desconocida' ? `<br>Batería: ${escapeHtml(batFmt.texto)}` : '';
-            const alertasHtml = evalAlertas.alertas.length
-              ? `<br><span style="color:#c0392b;font-weight:600;">⚠ ${evalAlertas.alertas.map(a => escapeHtml(a.texto)).join(' · ')}</span>`
-              : '';
-            const popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${puntos.length || recorrido.totalPuntos || 0}${batHtml}${alertasHtml}`;
-            const m = L.marker([recorrido.ultimaUbicacion.lat, recorrido.ultimaUbicacion.lng], { icon: iconoTruck(color, bordeColor) })
+          const puntoMarcador = recorrido.ultimaUbicacion || (puntos.length > 0 ? puntos[puntos.length - 1] : null);
+          if (puntoMarcador && typeof puntoMarcador.lat === 'number' && typeof puntoMarcador.lng === 'number') {
+            const cantPts = puntos.length || recorrido.totalPuntos || 0;
+            let bordeColor = '#fff';
+            let popupHtml = '';
+
+            if (esEstadoEnCurso(recorrido.estado)) {
+              const evalAlertas = evaluarAlertasOperativas({ ...recorrido, puntos });
+              bordeColor = evalAlertas.sinSenal ? '#c0392b' : (evalAlertas.paradaProlongada ? '#e6a817' : '#fff');
+              const batFmt = formatearEstadoBateria(recorrido.batteryLevel, recorrido.batteryCharging);
+              const batHtml = batFmt.nivelClase !== 'desconocida' ? `<br>Batería: ${escapeHtml(batFmt.texto)}` : '';
+              const alertasHtml = evalAlertas.alertas.length
+                ? `<br><span style="color:#c0392b;font-weight:600;">⚠ ${evalAlertas.alertas.map(a => escapeHtml(a.texto)).join(' · ')}</span>`
+                : '';
+              popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>${escapeHtml(recorrido.chofer)}<br>Puntos: ${cantPts}${batHtml}${alertasHtml}`;
+            } else {
+              const km = puntos.length >= 2 ? calcularDistanciaTotalKm(puntos) : (recorrido.distanciaKm ?? 0);
+              const horario = `${escapeHtml(recorrido.horaInicio || '--:--')}${recorrido.horaFin ? ` - ${escapeHtml(recorrido.horaFin)}` : ''}`;
+              popupHtml = `<b>${escapeHtml(recorrido.camion)}</b><br>${escapeHtml(recorrido.zona)}<br>Horario: ${horario}<br>Puntos: ${cantPts} · ${km} km`;
+            }
+
+            const m = L.marker([puntoMarcador.lat, puntoMarcador.lng], { icon: iconoTruck(color, bordeColor) })
               .addTo(mapa)
               .bindPopup(popupHtml);
+            m.on('click', () => {
+              if (camionSeleccionado !== id) {
+                camionSeleccionado = id;
+                resumenMinimizado = false;
+                resetearTimeline(id);
+                renderSidebar();
+                renderMapa();
+              }
+            });
             markers[id] = m;
           }
         }
@@ -1941,7 +2007,17 @@
     document.getElementById('st-finalizados').textContent = finalizados;
     if (navBadge) navBadge.textContent = String(activos > 0 ? activos : entradas.length);
 
-    const filtradas = filtrarRecorridosSupervisor(entradas, filtroCamiones);
+    const filtradas = filtrarRecorridosSupervisor(entradas, filtroCamiones)
+      .sort(([, a], [, b]) => {
+        const score = (rec) => {
+          if (esEstadoEnCurso(rec?.estado)) return 2;
+          const pts = (rec?.puntos || []).length || rec?.totalPuntos || 0;
+          return pts > 0 ? 1 : 0;
+        };
+        const diff = score(b) - score(a);
+        if (diff !== 0) return diff;
+        return (b?.inicioTimestamp || 0) - (a?.inicioTimestamp || 0);
+      });
     lista.innerHTML = '';
 
     if (filtradas.length === 0) {
@@ -1997,7 +2073,7 @@
       const pct = Math.min(puntos * 2, 100);
       const coordsTxt = r.ultimaUbicacion
         ? `${Number(r.ultimaUbicacion.lat).toFixed(5)}, ${Number(r.ultimaUbicacion.lng).toFixed(5)}`
-        : 'Sin datos GPS';
+        : (puntos === 0 ? 'Sin puntos GPS registrados' : 'Sin datos GPS');
       const batFmt = formatearEstadoBateria(r.batteryLevel, r.batteryCharging);
       const batStatHtml = batFmt.nivelClase !== 'desconocida'
         ? `<div class="camion-stat">Bat: <strong class="bat-${batFmt.nivelClase}">${escapeHtml(batFmt.texto)}</strong></div>`
@@ -2038,6 +2114,8 @@
   let calAnio = new Date().getFullYear();
   let calMes = new Date().getMonth();
   const calHistorialPorMes = {};
+  let calFetchSeq = 0;
+  let mesesHistorialDisponibles = null;
 
   function formatFechaDisplay(dateStr) {
     const [y, m, d] = dateStr.split('-');
@@ -2061,18 +2139,66 @@
     }
   }
 
+  function renderMesesRapidos() {
+    const cont = document.getElementById('cal-meses-rapidos');
+    if (!cont) return;
+    if (!Array.isArray(mesesHistorialDisponibles) || mesesHistorialDisponibles.length === 0) {
+      cont.innerHTML = '';
+      return;
+    }
+    cont.innerHTML = '';
+    mesesHistorialDisponibles.forEach((m) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-mes-chip' + (m.anio === calAnio && m.mes === calMes ? ' activo' : '');
+      const mesCorto = MESES[m.mes] ? MESES[m.mes].slice(0, 3) : String(m.mes + 1);
+      btn.textContent = `${mesCorto} ${String(m.anio).slice(-2)}`;
+      btn.onclick = () => {
+        calAnio = m.anio;
+        calMes = m.mes;
+        fetchFechasDelMes(calAnio, calMes);
+        renderCalendario();
+      };
+      cont.appendChild(btn);
+    });
+  }
+
+  async function cargarMesesConHistorialRapidos(forzar = false) {
+    if (mesesHistorialDisponibles && !forzar) {
+      renderMesesRapidos();
+      return;
+    }
+    const fechas = [];
+    const results = await Promise.allSettled([
+      getDocs(query(collection(db, 'recorridos'), orderBy('fecha', 'desc'), limit(250))),
+      getDocs(query(collection(db, 'rutas_historial'), orderBy('fecha', 'desc'), limit(250)))
+    ]);
+    results.forEach((res) => {
+      if (res.status === 'fulfilled') {
+        res.value.forEach((d) => {
+          const fecha = d.data()?.fecha;
+          if (typeof fecha === 'string' && fecha) fechas.push(fecha);
+        });
+      }
+    });
+    mesesHistorialDisponibles = extraerMesesConHistorial(fechas);
+    renderMesesRapidos();
+  }
+
   async function fetchFechasDelMes(anio, mes) {
     const key = anio + '-' + mes;
     const ahora = new Date();
     const esMesActual = (anio === ahora.getFullYear() && mes === ahora.getMonth());
+    const seq = ++calFetchSeq;
+    const loading = document.getElementById('cal-loading');
 
     if (!esMesActual && calHistorialPorMes[key]) {
+      if (loading) loading.style.display = 'none';
       renderCalendario();
       return;
     }
 
-    const loading = document.getElementById('cal-loading');
-    loading.style.display = 'flex';
+    if (loading) loading.style.display = 'flex';
 
     const ultimoDiaMes = new Date(anio, mes + 1, 0).getDate();
     const primerDia = anio + '-' + String(mes + 1).padStart(2, '0') + '-01';
@@ -2080,24 +2206,31 @@
 
     const fechasSet = new Set();
     try {
-      const q1 = query(collection(db, 'recorridos'), where('fecha', '>=', primerDia), where('fecha', '<=', ultimoDia));
-      const snap1 = await getDocs(q1);
-      snap1.forEach(d => {
-        const fecha = d.data().fecha;
-        if (fecha) fechasSet.add(fecha);
+      const qRec = query(collection(db, 'recorridos'), where('fecha', '>=', primerDia), where('fecha', '<=', ultimoDia));
+      const qHist = query(collection(db, 'rutas_historial'), where('fecha', '>=', primerDia), where('fecha', '<=', ultimoDia));
+      const results = await Promise.allSettled([getDocs(qRec), getDocs(qHist)]);
+      results.forEach((res) => {
+        if (res.status === 'fulfilled') {
+          res.value.forEach((d) => {
+            const fecha = d.data()?.fecha;
+            if (fecha) fechasSet.add(fecha);
+          });
+        }
       });
       calHistorialPorMes[key] = fechasSet;
     } catch(e) {
       // Silencioso si no hay conexión
     }
 
-    loading.style.display = 'none';
+    if (seq !== calFetchSeq) return;
+    if (loading) loading.style.display = 'none';
     renderCalendario();
   }
 
   function renderCalendario() {
     document.getElementById('cal-mes-label').textContent = MESES[calMes] + ' ' + calAnio;
     document.getElementById('cal-fecha-display').textContent = formatFechaDisplay(fechaFiltro);
+    renderMesesRapidos();
 
     const grid = document.getElementById('cal-grid');
     grid.innerHTML = '';
@@ -2154,6 +2287,7 @@
     calAnio = parseInt(fechaFiltro.split('-')[0], 10);
     calMes = parseInt(fechaFiltro.split('-')[1], 10) - 1;
     document.getElementById('cal-overlay').classList.add('visible');
+    cargarMesesConHistorialRapidos();
     fetchFechasDelMes(calAnio, calMes);
     renderCalendario();
   };
@@ -2201,17 +2335,37 @@
     routeUnsubs = {};
   }
 
+  let cargaFechaSeq = 0;
+
   async function cargarRutaDeRecorrido(recId, meta) {
     const vid = meta.vehiculoId || normalizarVehiculoId(meta.camion);
     const fecha = meta.fecha || fechaFiltro;
     try {
       const snapAll = await getDocs(query(collection(db, 'rutas_historial', vid, fecha), orderBy('ts', 'asc')));
-      puntosPorRecorrido[recId] = snapAll.docs
+      const ptsSub = snapAll.docs
         .map(d => d.data())
         .filter(p => !p.recorridoId || p.recorridoId === recId);
+      if (ptsSub.length > 0) {
+        puntosPorRecorrido[recId] = ptsSub;
+        return;
+      }
     } catch {
-      puntosPorRecorrido[recId] = meta.puntos || [];
+      // Intenta respaldo en esquema anterior o puntos embebidos
     }
+
+    if (!Array.isArray(meta.puntos) || meta.puntos.length === 0) {
+      try {
+        const legacyDoc = await getDoc(doc(db, 'rutas_historial', recId));
+        if (legacyDoc.exists() && Array.isArray(legacyDoc.data()?.puntos) && legacyDoc.data().puntos.length > 0) {
+          puntosPorRecorrido[recId] = legacyDoc.data().puntos;
+          return;
+        }
+      } catch {
+        // Sin documento legado accesible
+      }
+    }
+
+    puntosPorRecorrido[recId] = meta.puntos || [];
   }
 
   function suscribirRutaActiva(recId, meta) {
@@ -2231,6 +2385,10 @@
   }
 
   async function cargarDatosPorFecha(fecha) {
+      const seq = ++cargaFechaSeq;
+      let autoEncuadrado = false;
+      pendingAutoCenter = false;
+
       if (unsubscribeRecorridos) {
           unsubscribeRecorridos();
           unsubscribeRecorridos = null;
@@ -2255,13 +2413,26 @@
       renderSidebar();
       renderMapa();
 
+      const intentarAutoEncuadrar = () => {
+        if (seq !== cargaFechaSeq || autoEncuadrado || camionSeleccionado) return;
+        const info = extraerCoordenadasRecorridos(Object.values(recorridosData));
+        if (!info.tieneCoords) return;
+        autoEncuadrado = true;
+        if (document.body.classList.contains('show-list')) {
+          pendingAutoCenter = true;
+        } else {
+          centrarMapa();
+        }
+      };
+
+      const esHoy = fecha === fechaLocalISO();
       const qInc = query(collection(db, 'incidencias'), where('fecha', '==', fecha));
       unsubscribeIncidencias = onSnapshot(qInc, (snap) => {
         incidenciasDia = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
         renderMapa();
       });
 
-      if (fecha === fechaLocalISO()) {
+      if (esHoy) {
         unsubscribeLiveStatus = onSnapshot(collection(db, 'live_status'), (snap) => {
           liveStatusByVehiculo = {};
           snap.forEach(d => {
@@ -2270,17 +2441,38 @@
           reconstruirRecorridosCombinados();
           renderSidebar();
           renderMapa();
+          intentarAutoEncuadrar();
         });
       }
 
+      getDocs(query(collection(db, 'rutas_historial'), where('fecha', '==', fecha)))
+        .then((snapLegacy) => {
+          if (seq !== cargaFechaSeq || snapLegacy.empty) return;
+          snapLegacy.forEach((d) => {
+            const data = d.data();
+            if (!recorridosMeta[d.id]) {
+              recorridosMeta[d.id] = { ...data, estado: data.estado || 'finalizado' };
+            }
+            if (Array.isArray(data.puntos) && data.puntos.length > 0 && (!puntosPorRecorrido[d.id] || puntosPorRecorrido[d.id].length === 0)) {
+              puntosPorRecorrido[d.id] = data.puntos;
+            }
+          });
+          reconstruirRecorridosCombinados();
+          renderSidebar();
+          renderMapa();
+          intentarAutoEncuadrar();
+        })
+        .catch(() => {});
+
       const q = query(collection(db, 'recorridos'), where('fecha', '==', fecha));
       unsubscribeRecorridos = onSnapshot(q, (snap) => {
+        if (seq !== cargaFechaSeq) return;
         snap.docChanges().forEach(change => {
           const id = change.doc.id;
           const data = change.doc.data();
           if (change.type !== 'removed') {
             recorridosMeta[id] = data;
-            if (esEstadoEnCurso(data.estado)) {
+            if (esHoy && esEstadoEnCurso(data.estado)) {
               suscribirRutaActiva(id, data);
             } else {
               if (routeUnsubs[id]) {
@@ -2289,9 +2481,11 @@
               }
               if (!puntosPorRecorrido[id]) {
                 cargarRutaDeRecorrido(id, data).then(() => {
+                  if (seq !== cargaFechaSeq) return;
                   reconstruirRecorridosCombinados();
                   renderSidebar();
                   renderMapa();
+                  intentarAutoEncuadrar();
                 });
               }
             }
@@ -2307,6 +2501,7 @@
         reconstruirRecorridosCombinados();
         renderSidebar();
         renderMapa();
+        intentarAutoEncuadrar();
       });
   }
 
@@ -2451,14 +2646,23 @@
   };
 
   window.centrarMapa = function() {
-    const activos = Object.values(recorridosData).filter(r => r.ultimaUbicacion);
-    if (activos.length) {
-      const lats = activos.map(r => r.ultimaUbicacion.lat);
-      const lngs = activos.map(r => r.ultimaUbicacion.lng);
-      mapa.fitBounds([[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]], { padding: [40,40] });
-    } else {
-      mapa.setView([-37.3217, -59.1332], 13);
+    const lista = (camionSeleccionado && recorridosData[camionSeleccionado])
+      ? [recorridosData[camionSeleccionado]]
+      : Object.values(recorridosData);
+    const boundsInfo = extraerCoordenadasRecorridos(lista);
+    mapa.invalidateSize();
+    if (!boundsInfo.tieneCoords) {
+      mapa.setView(CENTRO_MAPA_DEFAULT, 13);
+      return;
     }
+    if (boundsInfo.minLat === boundsInfo.maxLat && boundsInfo.minLng === boundsInfo.maxLng) {
+      mapa.setView(boundsInfo.centro, 15);
+      return;
+    }
+    mapa.fitBounds(
+      [[boundsInfo.minLat, boundsInfo.minLng], [boundsInfo.maxLat, boundsInfo.maxLng]],
+      { padding: [44, 44], maxZoom: 16 }
+    );
   };
 
   window.toggleSeguir = function() {
@@ -2701,7 +2905,13 @@
       btnMap.classList.add('activo');
       btnList.classList.remove('activo');
       if (typeof mapa !== 'undefined') {
-        setTimeout(() => mapa.invalidateSize(), 100);
+        setTimeout(() => {
+          mapa.invalidateSize();
+          if (pendingAutoCenter && !camionSeleccionado) {
+            pendingAutoCenter = false;
+            centrarMapa();
+          }
+        }, 100);
       }
     } else {
       body.classList.add('show-list');

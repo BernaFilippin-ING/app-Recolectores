@@ -25,6 +25,11 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /rutas_historial/{recorridoId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /rutas_historial/{vehiculoId}/{fecha}/{ts} {
       allow read: if true;
       allow create, update: if validCoords(request.resource.data.lat, request.resource.data.lng)
