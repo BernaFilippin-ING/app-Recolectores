@@ -27,6 +27,7 @@ public class TrackingStateStore {
     private static final String KEY_LAST_BATTERY_LEVEL = "last_battery_level";
     private static final String KEY_LAST_BATTERY_CHARGING = "last_battery_charging";
     private static final String KEY_FILTERED_COUNT = "filtered_count";
+    private static final String KEY_LOCATION_ENGINE = "location_engine";
 
     private final SharedPreferences prefs;
 
@@ -71,8 +72,14 @@ public class TrackingStateStore {
                 .putBoolean(KEY_ACTIVE, false)
                 .putBoolean(KEY_PAUSED, false)
                 .putInt(KEY_FILTERED_COUNT, 0)
+                .putString(KEY_LOCATION_ENGINE, TrackingConfig.ENGINE_NONE)
                 .remove(KEY_HAS_LAST_LOC)
                 .apply();
+    }
+
+    public void setLocationEngine(String engine) {
+        String safe = (engine != null && !engine.isEmpty()) ? engine : TrackingConfig.ENGINE_NONE;
+        prefs.edit().putString(KEY_LOCATION_ENGINE, safe).apply();
     }
 
     public void saveLastBattery(int level, boolean charging) {
@@ -161,5 +168,10 @@ public class TrackingStateStore {
 
     public int getFilteredCount() {
         return prefs.getInt(KEY_FILTERED_COUNT, 0);
+    }
+
+    public String getLocationEngine() {
+        String val = prefs.getString(KEY_LOCATION_ENGINE, TrackingConfig.ENGINE_NONE);
+        return (val == null || val.isEmpty()) ? TrackingConfig.ENGINE_NONE : val;
     }
 }

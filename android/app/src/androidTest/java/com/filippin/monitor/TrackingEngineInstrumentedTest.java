@@ -196,18 +196,37 @@ public class TrackingEngineInstrumentedTest {
         assertTrue("TrackingService debe quedar corriendo en primer plano", TrackingService.isRunning());
         assertTrue(store.isActive());
         assertFalse(store.isPaused());
+        waitUntil(() -> TrackingConfig.ENGINE_FUSED.equals(TrackingService.getActiveLocationEngine()), 5000);
+        assertEquals("Pixel 8 con Play Services debe usar FusedLocationProviderClient",
+                TrackingConfig.ENGINE_FUSED, TrackingService.getActiveLocationEngine());
+        assertEquals(TrackingConfig.ENGINE_FUSED, store.getLocationEngine());
 
         Intent pauseIntent = new Intent(appContext, TrackingService.class);
         pauseIntent.setAction(TrackingService.ACTION_PAUSE);
         appContext.startService(pauseIntent);
         waitUntil(store::isPaused, 5000);
         assertTrue("TrackingService debe reflejar estado pausado", store.isPaused());
+        waitUntil(() -> TrackingConfig.ENGINE_NONE.equals(TrackingService.getActiveLocationEngine()), 5000);
+        assertEquals("Al pausar se deben desacoplar los listeners de ubicación",
+                TrackingConfig.ENGINE_NONE, TrackingService.getActiveLocationEngine());
 
         Intent resumeIntent = new Intent(appContext, TrackingService.class);
         resumeIntent.setAction(TrackingService.ACTION_RESUME);
         appContext.startService(resumeIntent);
         waitUntil(() -> !store.isPaused(), 5000);
         assertFalse("TrackingService debe reanudar desde pausa", store.isPaused());
+        waitUntil(() -> TrackingConfig.ENGINE_FUSED.equals(TrackingService.getActiveLocationEngine()), 5000);
+        assertEquals("Al reanudar debe reactivar FusedLocationProviderClient",
+                TrackingConfig.ENGINE_FUSED, TrackingService.getActiveLocationEngine());
+
+        Intent fallbackIntent = new Intent(appContext, TrackingService.class);
+        fallbackIntent.setAction(TrackingService.ACTION_START);
+        fallbackIntent.putExtra(TrackingService.EXTRA_FORCE_LOCATION_MANAGER, true);
+        appContext.startService(fallbackIntent);
+        waitUntil(() -> TrackingConfig.ENGINE_LOCATION_MANAGER.equals(TrackingService.getActiveLocationEngine()), 5000);
+        assertEquals("Cuando Fused no está disponible o se fuerza fallback debe usar LocationManager",
+                TrackingConfig.ENGINE_LOCATION_MANAGER, TrackingService.getActiveLocationEngine());
+        assertEquals(TrackingConfig.ENGINE_LOCATION_MANAGER, store.getLocationEngine());
 
         Intent stopIntent = new Intent(appContext, TrackingService.class);
         stopIntent.setAction(TrackingService.ACTION_STOP);
@@ -215,6 +234,8 @@ public class TrackingEngineInstrumentedTest {
         waitUntil(() -> !TrackingService.isRunning(), 5000);
         assertFalse("TrackingService debe detenerse con ACTION_STOP", TrackingService.isRunning());
         assertFalse(store.isActive());
+        assertEquals(TrackingConfig.ENGINE_NONE, TrackingService.getActiveLocationEngine());
+        assertEquals(TrackingConfig.ENGINE_NONE, store.getLocationEngine());
         WorkManager.getInstance(appContext).cancelAllWork().getResult().get(5, TimeUnit.SECONDS);
     }
 

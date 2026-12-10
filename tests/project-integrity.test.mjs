@@ -132,3 +132,25 @@ test('plugin sin usar eliminado y firestore.indexes.json configurado', () => {
   assert.ok(regIdx > 0 && superIdx > 0 && regIdx < superIdx,
     'registerPlugin(TrackingPlugin.class) debe invocarse ANTES de super.onCreate(savedInstanceState)');
 });
+
+test('TrackingService migrado a FusedLocationProviderClient con fallback a LocationManager', () => {
+  const buildGradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
+  assert.equal(buildGradle.includes('com.google.android.gms:play-services-location'), true,
+    'android/app/build.gradle debe incluir play-services-location');
+
+  const serviceJava = fs.readFileSync(
+    path.join(ROOT, 'android/app/src/main/java/com/filippin/monitor/TrackingService.java'),
+    'utf8'
+  );
+  assert.equal(serviceJava.includes('FusedLocationProviderClient'), true);
+  assert.equal(serviceJava.includes('LocationRequest.Builder'), true);
+  assert.equal(serviceJava.includes('Priority.PRIORITY_HIGH_ACCURACY'), true);
+  assert.equal(serviceJava.includes('LocationManager.GPS_PROVIDER'), true);
+
+  const pluginJava = fs.readFileSync(
+    path.join(ROOT, 'android/app/src/main/java/com/filippin/monitor/TrackingPlugin.java'),
+    'utf8'
+  );
+  assert.equal(pluginJava.includes('"locationEngine"'), true,
+    'TrackingPlugin.getTrackingStatus debe exponer locationEngine');
+});

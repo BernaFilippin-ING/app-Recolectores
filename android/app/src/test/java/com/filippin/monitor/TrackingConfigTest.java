@@ -55,4 +55,24 @@ public class TrackingConfigTest {
                 TrackingConfig.evaluatePoint(true, lat, lng, ts, -37.3215, lng, 8f, ts + 5000L)
         );
     }
+
+    @Test
+    public void locationEngineSelection_prefersFusedAndFallsBackCleanly() {
+        assertTrue(TrackingConfig.isPlayServicesCandidateCode(0));   // SUCCESS
+        assertTrue(TrackingConfig.isPlayServicesCandidateCode(2));   // SERVICE_VERSION_UPDATE_REQUIRED
+        assertTrue(TrackingConfig.isPlayServicesCandidateCode(18));  // SERVICE_UPDATING
+        assertFalse(TrackingConfig.isPlayServicesCandidateCode(1));  // SERVICE_MISSING
+        assertFalse(TrackingConfig.isPlayServicesCandidateCode(3));  // SERVICE_DISABLED
+        assertFalse(TrackingConfig.isPlayServicesCandidateCode(9));  // SERVICE_INVALID
+        assertFalse(TrackingConfig.isPlayServicesCandidateCode(-1));
+
+        assertEquals(TrackingConfig.ENGINE_FUSED,
+                TrackingConfig.resolveLocationEngine(true, true, false));
+        assertEquals(TrackingConfig.ENGINE_LOCATION_MANAGER,
+                TrackingConfig.resolveLocationEngine(false, false, true));
+        assertEquals(TrackingConfig.ENGINE_LOCATION_MANAGER,
+                TrackingConfig.resolveLocationEngine(true, false, true));
+        assertEquals(TrackingConfig.ENGINE_NONE,
+                TrackingConfig.resolveLocationEngine(false, false, false));
+    }
 }

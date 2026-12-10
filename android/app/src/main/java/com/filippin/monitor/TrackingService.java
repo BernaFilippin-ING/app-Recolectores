@@ -15,13 +15,24 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
+import com.google.android.gms.common.GoogleApiAvailabilityLight;
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationAvailability;
+import com.google.android.gms.location.LocationCallback;
+import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationResult;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,12 +46,14 @@ public class TrackingService extends Service {
     public static final String ACTION_PAUSE = "com.filippin.monitor.action.PAUSE";
     public static final String ACTION_RESUME = "com.filippin.monitor.action.RESUME";
     public static final String ACTION_STOP = "com.filippin.monitor.action.STOP";
+    public static final String EXTRA_FORCE_LOCATION_MANAGER = "forceLocationManager";
 
     private static final String TAG = "TrackingService";
     private static final String CHANNEL_ID = "TrackingChannel";
     private static final int NOTIFICATION_ID = 1;
 
     private static volatile boolean running = false;
+    private static volatile String activeLocationEngine = TrackingConfig.ENGINE_NONE;
     private static volatile LocationUpdateCallback locationCallback = null;
 
     public interface LocationUpdateCallback {
@@ -61,11 +74,16 @@ public class TrackingService extends Service {
         return running;
     }
 
+    public static String getActiveLocationEngine() {
+        return activeLocationEngine;
+    }
+
     public static void setLocationUpdateCallback(@Nullable LocationUpdateCallback callback) {
         locationCallback = callback;
     }
 
     private LocationManager locationManager;
+    private FusedLocationProviderClient fusedLocationClient;
     private LocalDatabase db;
     private TrackingStateStore stateStore;
     private ExecutorService dbExecutor;
@@ -77,78 +95,30 @@ public class TrackingService extends Service {
     private String vehiculoId = "";
     private String fecha = "";
     private boolean paused = false;
+    private boolean forceLocationManager = false;
+    private int locationRequestGeneration = 0;
+
+    private final LocationCallback fusedLocationCallback = new LocationCallback() {
+        @Override
+        public void onLocationResult(@NonNull LocationResult locationResult) {
+            if (locationResult == null || paused) return;
+            for (Location loc : locationResult.getLocations()) {
+                processIncomingLocation(loc);
+            }
+        }
+
+        @Override
+        public void onLocationAvailability(@NonNull LocationAvailability availability) {
+            if (!availability.isLocationAvailable()) {
+                Log.d(TAG, "FusedLocationProviderClient reportó ubicación temporalmente no disponible");
+            }
+        }
+    };
 
     private final LocationListener locationListener = new LocationListener() {
         @Override
         public void onLocationChanged(Location location) {
-            if (location == null || paused) return;
-
-            final double lat = location.getLatitude();
-            final double lng = location.getLongitude();
-            final float accuracy = location.hasAccuracy() ? location.getAccuracy() : 0f;
-            final float speed = location.hasSpeed() ? location.getSpeed() : 0f;
-            final long ts = location.getTime() > 0 ? location.getTime() : System.currentTimeMillis();
-
-            boolean hasPrev = lastLocation != null || stateStore.hasLastLocation();
-            double prevLat = lastLocation != null ? lastLocation.getLatitude() : stateStore.getLastLat();
-            double prevLng = lastLocation != null ? lastLocation.getLongitude() : stateStore.getLastLng();
-            long prevTs = lastLocation != null
-                    ? (lastLocation.getTime() > 0 ? lastLocation.getTime() : ts)
-                    : stateStore.getLastTs();
-
-            TrackingConfig.PointRejectionReason reason = TrackingConfig.evaluatePoint(
-                    hasPrev, prevLat, prevLng, prevTs, lat, lng, accuracy, ts);
-
-            if (reason != TrackingConfig.PointRejectionReason.ACCEPTED) {
-                if (reason == TrackingConfig.PointRejectionReason.LOW_ACCURACY
-                        || reason == TrackingConfig.PointRejectionReason.UNREALISTIC_SPEED) {
-                    if (dbExecutor != null && !dbExecutor.isShutdown()) {
-                        dbExecutor.execute(() -> stateStore.incrementFilteredCount());
-                    }
-                    Log.d(TAG, "Punto GPS descartado por calidad (" + reason + "): acc=" + accuracy);
-                }
-                return;
-            }
-            lastLocation = location;
-
-            final BatteryHelper.BatterySnapshot battery = BatteryHelper.readBattery(TrackingService.this);
-            final String hora = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(ts));
-            final String pointFecha = (fecha != null && !fecha.isEmpty())
-                    ? fecha
-                    : new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date(ts));
-            final String recId = recorridoId;
-            final String sessId = sessionId;
-            final String cam = camion;
-            final String vehId = (vehiculoId != null && !vehiculoId.isEmpty())
-                    ? vehiculoId
-                    : TrackingConfig.normalizeVehicleId(cam);
-
-            if (dbExecutor != null && !dbExecutor.isShutdown()) {
-                dbExecutor.execute(() -> {
-                    int pendingCount = 0;
-                    try {
-                        db.insertPoint(
-                                lat, lng, accuracy, speed, hora, ts,
-                                recId, sessId, cam, vehId, pointFecha,
-                                battery.level, battery.charging
-                        );
-                        stateStore.saveLastLocation(lat, lng, accuracy, ts);
-                        stateStore.saveLastBattery(battery.level, battery.charging);
-                        SyncWorker.enqueueSync(TrackingService.this);
-                        pendingCount = db.getPendingCount();
-                    } catch (Exception e) {
-                        Log.e(TAG, "Error guardando punto GPS en SQLite", e);
-                    }
-
-                    LocationUpdateCallback cb = locationCallback;
-                    if (cb != null) {
-                        cb.onLocationCaptured(
-                                lat, lng, accuracy, speed, hora, ts,
-                                battery.level, battery.charging, pendingCount
-                        );
-                    }
-                });
-            }
+            processIncomingLocation(location);
         }
 
         @Override
@@ -159,6 +129,77 @@ public class TrackingService extends Service {
         public void onProviderDisabled(String provider) {}
     };
 
+    private void processIncomingLocation(@Nullable Location location) {
+        if (location == null || paused) return;
+
+        final double lat = location.getLatitude();
+        final double lng = location.getLongitude();
+        final float accuracy = location.hasAccuracy() ? location.getAccuracy() : 0f;
+        final float speed = location.hasSpeed() ? location.getSpeed() : 0f;
+        final long ts = location.getTime() > 0 ? location.getTime() : System.currentTimeMillis();
+
+        boolean hasPrev = lastLocation != null || stateStore.hasLastLocation();
+        double prevLat = lastLocation != null ? lastLocation.getLatitude() : stateStore.getLastLat();
+        double prevLng = lastLocation != null ? lastLocation.getLongitude() : stateStore.getLastLng();
+        long prevTs = lastLocation != null
+                ? (lastLocation.getTime() > 0 ? lastLocation.getTime() : ts)
+                : stateStore.getLastTs();
+
+        TrackingConfig.PointRejectionReason reason = TrackingConfig.evaluatePoint(
+                hasPrev, prevLat, prevLng, prevTs, lat, lng, accuracy, ts);
+
+        if (reason != TrackingConfig.PointRejectionReason.ACCEPTED) {
+            if (reason == TrackingConfig.PointRejectionReason.LOW_ACCURACY
+                    || reason == TrackingConfig.PointRejectionReason.UNREALISTIC_SPEED) {
+                if (dbExecutor != null && !dbExecutor.isShutdown()) {
+                    dbExecutor.execute(() -> stateStore.incrementFilteredCount());
+                }
+                Log.d(TAG, "Punto GPS descartado por calidad (" + reason + "): acc=" + accuracy);
+            }
+            return;
+        }
+        lastLocation = location;
+
+        final BatteryHelper.BatterySnapshot battery = BatteryHelper.readBattery(TrackingService.this);
+        final String hora = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(ts));
+        final String pointFecha = (fecha != null && !fecha.isEmpty())
+                ? fecha
+                : new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date(ts));
+        final String recId = recorridoId;
+        final String sessId = sessionId;
+        final String cam = camion;
+        final String vehId = (vehiculoId != null && !vehiculoId.isEmpty())
+                ? vehiculoId
+                : TrackingConfig.normalizeVehicleId(cam);
+
+        if (dbExecutor != null && !dbExecutor.isShutdown()) {
+            dbExecutor.execute(() -> {
+                int pendingCount = 0;
+                try {
+                    db.insertPoint(
+                            lat, lng, accuracy, speed, hora, ts,
+                            recId, sessId, cam, vehId, pointFecha,
+                            battery.level, battery.charging
+                    );
+                    stateStore.saveLastLocation(lat, lng, accuracy, ts);
+                    stateStore.saveLastBattery(battery.level, battery.charging);
+                    SyncWorker.enqueueSync(TrackingService.this);
+                    pendingCount = db.getPendingCount();
+                } catch (Exception e) {
+                    Log.e(TAG, "Error guardando punto GPS en SQLite", e);
+                }
+
+                LocationUpdateCallback cb = locationCallback;
+                if (cb != null) {
+                    cb.onLocationCaptured(
+                            lat, lng, accuracy, speed, hora, ts,
+                            battery.level, battery.charging, pendingCount
+                    );
+                }
+            });
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -166,6 +207,12 @@ public class TrackingService extends Service {
         stateStore = new TrackingStateStore(this);
         dbExecutor = Executors.newSingleThreadExecutor();
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        try {
+            fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
+        } catch (Throwable t) {
+            fusedLocationClient = null;
+            Log.w(TAG, "No se pudo inicializar FusedLocationProviderClient; se usará LocationManager", t);
+        }
         createNotificationChannel();
     }
 
@@ -174,6 +221,7 @@ public class TrackingService extends Service {
         String action = intent != null ? intent.getAction() : null;
 
         if (ACTION_STOP.equals(action)) {
+            forceLocationManager = false;
             stopLocationUpdates();
             stateStore.clearActiveSession();
             WatchdogWorker.cancel(this);
@@ -182,6 +230,14 @@ public class TrackingService extends Service {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
+        }
+
+        if (intent != null && intent.hasExtra(EXTRA_FORCE_LOCATION_MANAGER)) {
+            boolean requestedForce = intent.getBooleanExtra(EXTRA_FORCE_LOCATION_MANAGER, false);
+            if (requestedForce != forceLocationManager) {
+                stopLocationUpdates();
+                forceLocationManager = requestedForce;
+            }
         }
 
         if (intent != null && intent.hasExtra("camion")) {
@@ -262,44 +318,140 @@ public class TrackingService extends Service {
         return fine || coarse;
     }
 
+    private void setActiveEngine(String engine) {
+        activeLocationEngine = engine;
+        if (stateStore != null) {
+            stateStore.setLocationEngine(engine);
+        }
+    }
+
     private void startLocationUpdates() {
-        if (locationManager == null || !hasLocationPermission()) return;
+        if (!hasLocationPermission()) {
+            setActiveEngine(TrackingConfig.ENGINE_NONE);
+            return;
+        }
+        if (!TrackingConfig.ENGINE_NONE.equals(activeLocationEngine)) {
+            return;
+        }
+
+        removeAllListenersInternal();
+        final int gen = ++locationRequestGeneration;
+
+        int gmsCode = -1;
+        try {
+            gmsCode = GoogleApiAvailabilityLight.getInstance().isGooglePlayServicesAvailable(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "Error consultando Google Play Services", t);
+        }
+
+        if (!forceLocationManager
+                && fusedLocationClient != null
+                && TrackingConfig.isPlayServicesCandidateCode(gmsCode)) {
+            try {
+                LocationRequest request = new LocationRequest.Builder(
+                        Priority.PRIORITY_HIGH_ACCURACY,
+                        TrackingConfig.GPS_INTERVAL_MS
+                )
+                        .setMinUpdateIntervalMillis(TrackingConfig.FUSED_MIN_UPDATE_INTERVAL_MS)
+                        .setMinUpdateDistanceMeters(TrackingConfig.MIN_DISTANCE_METERS)
+                        .setWaitForAccurateLocation(false)
+                        .build();
+
+                setActiveEngine(TrackingConfig.resolveLocationEngine(true, true, false));
+                fusedLocationClient
+                        .requestLocationUpdates(request, fusedLocationCallback, Looper.getMainLooper())
+                        .addOnSuccessListener(unused -> {
+                            if (gen != locationRequestGeneration || !running || paused) return;
+                            setActiveEngine(TrackingConfig.ENGINE_FUSED);
+                            Log.i(TAG, "FusedLocationProviderClient activo (PRIORITY_HIGH_ACCURACY)");
+                        })
+                        .addOnFailureListener(e -> {
+                            if (gen != locationRequestGeneration || !running || paused) return;
+                            Log.w(TAG, "Fallo en FusedLocationProviderClient; cambiando a LocationManager", e);
+                            try {
+                                fusedLocationClient.removeLocationUpdates(fusedLocationCallback);
+                            } catch (Exception ignored) {}
+                            startLocationManagerFallback();
+                        });
+                return;
+            } catch (SecurityException e) {
+                Log.e(TAG, "Faltan permisos de ubicacion", e);
+                setActiveEngine(TrackingConfig.ENGINE_NONE);
+                return;
+            } catch (Throwable t) {
+                Log.w(TAG, "No se pudo iniciar FusedLocationProviderClient; usando LocationManager", t);
+            }
+        }
+
+        startLocationManagerFallback();
+    }
+
+    private void startLocationManagerFallback() {
+        if (locationManager == null || !hasLocationPermission()) {
+            setActiveEngine(TrackingConfig.ENGINE_NONE);
+            return;
+        }
+        boolean registeredAny = false;
         try {
             locationManager.removeUpdates(locationListener);
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            List<String> providers = locationManager.getAllProviders();
+            if (providers != null && providers.contains(LocationManager.GPS_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                         LocationManager.GPS_PROVIDER,
                         TrackingConfig.GPS_INTERVAL_MS,
                         TrackingConfig.MIN_DISTANCE_METERS,
-                        locationListener
+                        locationListener,
+                        Looper.getMainLooper()
                 );
+                registeredAny = true;
             }
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            if (providers != null && providers.contains(LocationManager.NETWORK_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                         LocationManager.NETWORK_PROVIDER,
                         TrackingConfig.GPS_INTERVAL_MS * 2,
                         TrackingConfig.MIN_DISTANCE_METERS * 2,
-                        locationListener
+                        locationListener,
+                        Looper.getMainLooper()
                 );
+                registeredAny = true;
             }
         } catch (SecurityException e) {
-            Log.e(TAG, "Faltan permisos de ubicacion", e);
+            Log.e(TAG, "Faltan permisos de ubicacion en LocationManager", e);
+            setActiveEngine(TrackingConfig.ENGINE_NONE);
+            return;
+        } catch (Exception e) {
+            Log.e(TAG, "Error iniciando LocationManager", e);
         }
+        setActiveEngine(TrackingConfig.resolveLocationEngine(false, false, registeredAny));
     }
 
-    private void stopLocationUpdates() {
+    private void removeAllListenersInternal() {
+        if (fusedLocationClient != null) {
+            try {
+                fusedLocationClient.removeLocationUpdates(fusedLocationCallback);
+            } catch (Exception e) {
+                Log.w(TAG, "Error removiendo updates de FusedLocationProviderClient", e);
+            }
+        }
         if (locationManager != null) {
             try {
                 locationManager.removeUpdates(locationListener);
             } catch (Exception e) {
-                Log.w(TAG, "Error removiendo updates de ubicacion", e);
+                Log.w(TAG, "Error removiendo updates de LocationManager", e);
             }
         }
+    }
+
+    private void stopLocationUpdates() {
+        locationRequestGeneration++;
+        removeAllListenersInternal();
+        setActiveEngine(TrackingConfig.ENGINE_NONE);
     }
 
     @Override
     public void onDestroy() {
         running = false;
+        forceLocationManager = false;
         stopLocationUpdates();
         if (dbExecutor != null) {
             dbExecutor.shutdown();

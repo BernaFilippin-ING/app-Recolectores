@@ -228,7 +228,11 @@ public class TrackingPlugin extends Plugin {
             boolean batteryCharging = battery.level >= 0 ? battery.charging : store.isLastBatteryCharging();
 
             JSObject ret = new JSObject();
+            String locationEngine = TrackingService.isRunning()
+                    ? TrackingService.getActiveLocationEngine()
+                    : store.getLocationEngine();
             ret.put("running", TrackingService.isRunning());
+            ret.put("locationEngine", locationEngine);
             ret.put("active", store.isActive());
             ret.put("paused", store.isPaused());
             ret.put("recorridoId", store.getRecorridoId());

@@ -16,7 +16,12 @@ public final class TrackingConfig {
     public static final double MAX_PLAUSIBLE_SPEED_MPS = 33.33;
     public static final double TELEPORT_DISTANCE_THRESHOLD_METERS = 50.0;
     public static final long GPS_INTERVAL_MS = 5000L;
+    public static final long FUSED_MIN_UPDATE_INTERVAL_MS = 2500L;
     public static final int SYNC_BATCH_SIZE = 50;
+
+    public static final String ENGINE_NONE = "none";
+    public static final String ENGINE_FUSED = "fused";
+    public static final String ENGINE_LOCATION_MANAGER = "location_manager";
 
     public static final String WATCHDOG_WORK_NAME = "tracking_watchdog";
     public static final String SYNC_WORK_NAME = "gps_batch_sync";
@@ -91,5 +96,30 @@ public final class TrackingConfig {
             }
         }
         return PointRejectionReason.ACCEPTED;
+    }
+
+    /**
+     * Códigos de GoogleApiAvailabilityLight que permiten intentar FusedLocationProviderClient:
+     * 0 = SUCCESS, 2 = SERVICE_VERSION_UPDATE_REQUIRED, 18 = SERVICE_UPDATING.
+     * Códigos como 1 (MISSING), 3 (DISABLED), 9 (INVALID) o negativos hacen fallback inmediato.
+     */
+    public static boolean isPlayServicesCandidateCode(int connectionResultCode) {
+        return connectionResultCode == 0
+                || connectionResultCode == 2
+                || connectionResultCode == 18;
+    }
+
+    public static String resolveLocationEngine(
+            boolean playServicesCandidate,
+            boolean fusedStarted,
+            boolean locationManagerStarted
+    ) {
+        if (playServicesCandidate && fusedStarted) {
+            return ENGINE_FUSED;
+        }
+        if (locationManagerStarted) {
+            return ENGINE_LOCATION_MANAGER;
+        }
+        return ENGINE_NONE;
     }
 }
