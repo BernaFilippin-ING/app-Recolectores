@@ -566,15 +566,7 @@
     border-color: var(--verde);
   }
 
-  .sidebar-header-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .sidebar-header-row .section-title { margin: 0; }
-  .btn-export-csv {
+  .btn-flota-add {
     background: #fff;
     border: 1px solid var(--borde);
     color: var(--verde);
@@ -586,7 +578,7 @@
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s;
   }
-  .btn-export-csv:hover { background: var(--verde-claro); border-color: var(--verde); }
+  .btn-flota-add:hover { background: var(--verde-claro); border-color: var(--verde); }
 
   .alertas-row {
     display: flex;
@@ -1235,10 +1227,7 @@
 <div class="layout">
   <div class="sidebar">
     <div class="sidebar-scroll">
-      <div class="sidebar-header-row">
-        <div class="section-title">Resumen del día</div>
-        <button type="button" class="btn-export-csv" id="btn-exportar-csv" onclick="exportarCSV()">Exportar CSV</button>
-      </div>
+      <div class="section-title">Resumen del día</div>
       <div class="stats-grid">
         <div class="stat-box"><div class="s-val" id="st-activos">0</div><div class="s-lab">Activos ahora</div></div>
         <div class="stat-box"><div class="s-val" id="st-total">0</div><div class="s-lab">Recorridos hoy</div></div>
@@ -1439,7 +1428,7 @@
         <div class="flota-add-row">
           <input type="text" id="inp-nuevo-camion" maxlength="40" placeholder="Ej. Camión 6" />
           <input type="color" id="inp-nuevo-camion-color" value="#db2777" title="Color en el mapa" />
-          <button type="button" class="btn-export-csv" onclick="agregarCamionFlota()">Agregar</button>
+          <button type="button" class="btn-flota-add" onclick="agregarCamionFlota()">Agregar</button>
         </div>
       </div>
       <div>
@@ -1447,7 +1436,7 @@
         <div class="flota-list" id="flota-zonas-list"></div>
         <div class="flota-add-row">
           <input type="text" id="inp-nueva-zona" maxlength="40" placeholder="Ej. Zona Rural" />
-          <button type="button" class="btn-export-csv" onclick="agregarZonaFlota()">Agregar</button>
+          <button type="button" class="btn-flota-add" onclick="agregarZonaFlota()">Agregar</button>
         </div>
       </div>
     </div>
@@ -1483,7 +1472,6 @@
     formatearEstadoBateria,
     TIPOS_INCIDENCIA,
     evaluarAlertasOperativas,
-    generarCsvRecorridos,
     calcularDistanciaTotalKm,
     FLOTA_DEFAULT,
     PALETA_COLORES_FLOTA,
@@ -2719,24 +2707,6 @@
     } finally {
       if (btn) btn.disabled = false;
     }
-  };
-
-  window.exportarCSV = function() {
-    const lista = Object.entries(recorridosData).map(([id, data]) => ({ id, ...data }));
-    if (lista.length === 0) {
-      alert('No hay recorridos para exportar en esta fecha.');
-      return;
-    }
-    const csv = generarCsvRecorridos(lista, incidenciasDia);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `reporte_recorridos_${fechaFiltro}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   };
 
   function renderModalFlota() {

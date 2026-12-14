@@ -14,8 +14,6 @@ import {
   evaluarCalidadPunto,
   formatearEstadoBateria,
   evaluarAlertasOperativas,
-  escaparCeldaCsv,
-  generarCsvRecorridos,
   FLOTA_DEFAULT,
   normalizarConfigFlota,
   obtenerColorCamion,
@@ -207,39 +205,6 @@ test('evaluarAlertasOperativas detecta sin señal, parada prolongada y omite tur
     puntos: []
   }, { ahora });
   assert.equal(pausadoRes.alertas.length, 0);
-});
-
-test('escaparCeldaCsv y generarCsvRecorridos protegen fórmulas, incluyen BOM y cuentan incidencias', () => {
-  assert.equal(escaparCeldaCsv('=HYPERLINK("http://evil")'), `"'=HYPERLINK(""http://evil"")"`);
-  assert.equal(escaparCeldaCsv('--:--'), '--:--');
-  assert.equal(escaparCeldaCsv('Zona, "Norte"'), '"Zona, ""Norte"""');
-
-  const csv = generarCsvRecorridos(
-    [{
-      id: 'rec_1',
-      fecha: '2026-12-05',
-      camion: 'Camión 3',
-      zona: 'Zona Norte',
-      chofer: 'Juan, Pérez',
-      estado: 'finalizado',
-      horaInicio: '08:00',
-      horaFin: '10:30',
-      duracionSegundos: 9000,
-      totalPuntos: 120,
-      distanciaKm: 14.5,
-      nota: '=SUM(A1:A2)'
-    }],
-    [
-      { id: 'inc_1', recorridoId: 'rec_1', tipo: 'calle_cortada' },
-      { id: 'inc_2', recorridoId: 'rec_1', tipo: 'desborde' },
-      { id: 'inc_3', recorridoId: 'otro_rec', tipo: 'falla_mecanica' }
-    ]
-  );
-
-  assert.equal(csv.startsWith('\uFEFF'), true);
-  assert.equal(csv.includes('Camión 3'), true);
-  assert.equal(csv.includes('"Juan, Pérez"'), true);
-  assert.equal(csv.includes('02:30:00,120,14.5,2,\'=SUM(A1:A2)'), true);
 });
 
 test('normalizarConfigFlota normaliza, deduplica y aplica fallback', () => {

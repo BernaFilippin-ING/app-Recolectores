@@ -302,61 +302,6 @@ export function evaluarAlertasOperativas(recorrido, opts = {}) {
   return { sinSenal, paradaProlongada, minutosSinSenal, minutosParado, alertas };
 }
 
-export function escaparCeldaCsv(valor) {
-  if (valor === null || valor === undefined) return '';
-  let str = String(valor);
-  if (/^[=+@]/.test(str) || (/^-/.test(str) && !/^-\d+(\.\d+)?$/.test(str) && str !== '--:--')) {
-    str = `'${str}`;
-  }
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
-export function generarCsvRecorridos(recorridos = [], incidencias = []) {
-  const conteoInc = new Map();
-  for (const inc of incidencias) {
-    if (inc?.recorridoId) {
-      conteoInc.set(inc.recorridoId, (conteoInc.get(inc.recorridoId) || 0) + 1);
-    }
-  }
-
-  const encabezados = [
-    'Fecha', 'Camion', 'Zona', 'Chofer', 'Estado',
-    'Hora Inicio', 'Hora Fin', 'Duracion',
-    'Puntos GPS', 'Distancia Km', 'Incidencias', 'Nota'
-  ];
-  const filas = [encabezados.map(escaparCeldaCsv).join(',')];
-
-  for (const r of recorridos) {
-    const puntosArr = Array.isArray(r.puntos) ? r.puntos : [];
-    const totalPuntos = puntosArr.length || r.totalPuntos || 0;
-    const distanciaKm = r.distanciaKm !== undefined && r.distanciaKm !== null
-      ? r.distanciaKm
-      : calcularDistanciaTotalKm(puntosArr);
-    const incCount = r.id ? (conteoInc.get(r.id) || 0) : 0;
-
-    const fila = [
-      r.fecha || '',
-      r.camion || '',
-      r.zona || '',
-      r.chofer || '',
-      r.estado || '',
-      r.horaInicio || '',
-      r.horaFin || '',
-      formatTiempo(r.duracionSegundos),
-      totalPuntos,
-      distanciaKm,
-      incCount,
-      r.nota || ''
-    ];
-    filas.push(fila.map(escaparCeldaCsv).join(','));
-  }
-
-  return '\uFEFF' + filas.join('\r\n');
-}
-
 export const PALETA_COLORES_FLOTA = [
   '#1a7a4a',
   '#2563eb',
